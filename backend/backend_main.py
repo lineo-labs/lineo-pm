@@ -1,71 +1,55 @@
-"""FastAPI application bootstrap and startup tasks for lineo PM backend.
+"""FastAPI application bootstrap for the Lineo backend.
 
-This module configures the FastAPI app, CORS middleware and registers
-startup actions used to initialise the database and seed sample data.
+Serves the REST API used by the UI (/api), the agent hooks endpoint
+(/api/agent-hooks) and the MCP server used by AI agents (/mcp).
 """
 
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from src.db.database import SessionLocal, init_db
+from src.db.database import init_db
+from src.mcp_server import build_mcp_app, mcp
 from src.routers import api_router
-from src.seed import (
-    ensure_default_project,
-    ensure_sample_milestones,
-    ensure_sample_tasks,
-    ensure_default_scenario,
-    ensure_sample_updates,
-    ensure_second_project,
-    ensure_second_project_tasks,
-    ensure_second_project_updates,
-    ensure_second_project_milestones,
-)
+from src.routers.onboarding import router as onboarding_router
+from src.services.plan_service import PlanError
+from src.setup import setup
+
+mcp_app = build_mcp_app()
 
 
-app = FastAPI(title="lineo PM Backend")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Migrate the database and run the MCP session manager."""
+    init_db()
+    async with mcp.session_manager.run():
+        yield
+
+
+app = FastAPI(title="Lineo Backend", lifespan=lifespan)
 app.add_middleware(
-	CORSMiddleware,
-	allow_origins=["*"],
-	allow_credentials=False,
-	allow_methods=["*"],
-	allow_headers=["*"],
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in setup.CORS_ORIGINS.split(",") if o.strip()],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 app.include_router(api_router)
+app.include_router(onboarding_router)
+
+
+@app.exception_handler(PlanError)
+async def plan_error_handler(_request: Request, exc: PlanError):
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
 
 
 @app.get("/health")
 def health_check():
-    """Return a simple health status.
-
-    Returns:
-        dict: A dictionary with a `status` key indicating service health.
-    """
+    """Return a simple health status."""
     return {"status": "ok"}
 
 
-@app.on_event("startup")
-def on_startup():
-    """Initialise the database and seed default/sample data.
-
-    This function runs on application startup. It initialises the database
-    schema and ensures a default project and sample milestones, tasks and
-    updates exist for development/testing purposes.
-    """
-    init_db()
-    db = SessionLocal()
-    try:
-        # First project: lineo-pm
-        project = ensure_default_project(db)
-        baseline = ensure_default_scenario(db, project)
-        tasks = ensure_sample_tasks(db, baseline.id)
-        ensure_sample_updates(db, project.id, tasks)
-        ensure_sample_milestones(db, project.id)
-        
-        # Second project: Mobile App Launch
-        project2 = ensure_second_project(db)
-        baseline2 = ensure_default_scenario(db, project2)
-        tasks2 = ensure_second_project_tasks(db, baseline2.id)
-        ensure_second_project_updates(db, project2.id, tasks2)
-        ensure_second_project_milestones(db, project2.id)
-    finally:
-        db.close()
+# Mounted last so /api and /health take precedence; serves /mcp.
+app.mount("/", mcp_app)

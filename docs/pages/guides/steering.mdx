@@ -1,0 +1,33 @@
+---
+title: Steering Agents Mid-Run
+---
+
+# Steering agents mid-run
+
+Patterns that work well once your agents are on the board. For the mechanics see [Steering](/concepts/steering).
+
+## Review the plan before the agent dives in
+
+Agents create their activities when they start a task. Open the task right away: reorder, rewrite or delete activities, add the ones that are missing. The agent sees the changes after its next tool call.
+
+## Gate the risky steps
+
+Put a checkpoint (⚑) on activities that deserve a look before they start — migrations, deletions, anything touching production configuration. The agent stops there; approve, or reject with a note explaining what to do instead.
+
+You can also write a task with checkpoints from the start: **New task**, list the activities and flag the ones to gate.
+
+## Course-correct with a message
+
+A message is the lightest touch: "use the existing validator", "skip the docs, I'll write them". It reaches the agent after its next tool call, without stopping it.
+
+## Pause to think
+
+If you're not sure the agent is going the right way, **pause**. Read its reasoning on the current activity, adjust the activities, leave a message, then **resume**.
+
+## Stop and restart cleanly
+
+If the approach is wrong, **stop** the task: the agent summarizes where it left off and becomes free. Reopen the task later, or write a new one with better instructions for the next agent.
+
+## Hand work to another agent
+
+Write a task (or leave activities unclaimed) and start another session in the same repository: it sees the open task at start and can join it. Results of the completed activities are handed over to whoever claims the next one.

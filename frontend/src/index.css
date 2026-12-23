@@ -1,138 +1,112 @@
-
-@import "react-day-picker/dist/style.css";
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Design tokens and small utilities for visual polish */
 :root {
   color-scheme: dark;
-
-  /* Palette (indigo / violet accent) */
-  --accent: 99, 102, 241; /* rgb(99 102 241) */
-  --accent-400: 124 58 237; /* indigo / violet mix */
-  --accent-500: 99 102 241;
-  --accent-600: 79 70 229;
-  --bg-900: #07060a;
-  --bg-850: #0b1220;
-  --card-bg: rgba(15, 23, 42, 0.45);
+  --canvas: 9 9 11;
+  --surface: 17 17 20;
+  --surface-2: 23 23 27;
+  --surface-3: 32 32 38;
+  --line: 255 255 255;
+  --fg: 236 236 241;
+  --fg-muted: 166 166 178;
+  --fg-subtle: 118 118 132;
+  --fg-faint: 72 72 84;
+  --accent: 133 118 255;
+  --accent-soft: 133 118 255;
+  --accent-fg: 196 189 255;
+  --st-todo: 118 118 132;
+  --st-progress: 74 178 255;
+  --st-blocked: 255 132 92;
+  --st-done: 61 214 140;
+  --st-danger: 255 99 120;
+  --st-hold: 255 190 70;
 }
 
-/* Base typography and layout tweaks */
-html,
-body {
-  margin: 0;
-  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-  overflow-x: hidden;
-  background: linear-gradient(180deg, rgba(var(--accent),0.02) 0%, transparent 40%), var(--bg-900);
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-canvas font-sans text-base text-fg antialiased;
+    font-feature-settings: "cv11", "ss01", "ss03";
+    margin: 0;
+  }
+  * {
+    @apply border-line/[0.07];
+  }
+  ::selection {
+    background: rgb(var(--accent) / 0.35);
+  }
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent) / 0.7);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  input,
+  textarea,
+  select {
+    @apply bg-transparent;
+  }
 }
 
-/* Box sizing */
-* {
-  box-sizing: border-box;
+@layer components {
+  .field {
+    @apply w-full rounded-lg border border-line/10 bg-surface-2 px-3 py-2 text-sm text-fg placeholder:text-fg-subtle
+      transition-colors hover:border-line/[0.14] focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20;
+  }
+  .btn {
+    @apply inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 h-8 text-sm font-medium
+      transition-all duration-150 disabled:pointer-events-none disabled:opacity-40 active:scale-[0.98];
+  }
+  .btn-primary {
+    @apply btn bg-accent text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(0_0_0/0.4)] hover:brightness-110;
+  }
+  .btn-secondary {
+    @apply btn border border-line/10 bg-surface-2 text-fg hover:border-line/[0.16] hover:bg-surface-3;
+  }
+  .btn-ghost {
+    @apply btn text-fg-muted hover:bg-line/[0.06] hover:text-fg;
+  }
+  .btn-icon {
+    @apply inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-line/[0.07] hover:text-fg;
+  }
+  .kbd {
+    @apply inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-line/10 bg-surface-3 px-1 font-mono text-2xs text-fg-subtle;
+  }
+  .panel-title {
+    @apply text-2xs font-semibold uppercase tracking-[0.08em] text-fg-subtle;
+  }
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--line) / 0.1) transparent;
+  }
+  .skeleton {
+    @apply rounded-md;
+    background: linear-gradient(90deg, rgb(var(--line) / 0.04) 25%, rgb(var(--line) / 0.08) 50%, rgb(var(--line) / 0.04) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.6s linear infinite;
+  }
 }
 
-/* Focus ring helper for keyboard users */
-:focus:not(:focus-visible) {
-  outline: none;
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
 }
 
-:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 4px rgba(var(--accent-500), 0.12);
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
-
-/* Card elevation utilities */
-.card-elev-1 {
-  box-shadow: 0 6px 18px rgba(2,6,23,0.45), inset 0 1px 0 rgba(255,255,255,0.02);
-  border-radius: 14px;
-}
-
-.card-elev-2 {
-  box-shadow: 0 10px 30px rgba(2,6,23,0.6), inset 0 1px 0 rgba(255,255,255,0.02);
-  border-radius: 16px;
-}
-
-/* Smooth transition utility */
-.transition-base {
-  transition: transform 160ms cubic-bezier(.2,.9,.2,1), box-shadow 160ms ease, background-color 160ms ease, opacity 160ms ease;
-}
-
-/* Accent helpers exposed as CSS variables for inline styles */
-:root {
-  --accent-color: rgba(var(--accent-500), 1);
-  --accent-strong: rgba(var(--accent-600), 1);
-  --accent-soft: rgba(var(--accent-500), 0.14);
-}
-
-/* react-day-picker themed to match palette */
-.rdp-dark {
-  --rdp-accent-color: #7c3aed;
-  --rdp-background-color: rgba(124, 58, 237, 0.16);
-  --rdp-outline: 2px solid rgba(124, 58, 237, 0.6);
-  --rdp-outline-selected: 2px solid rgba(124, 58, 237, 0.95);
-  color: #e2e8f0;
-}
-.rdp-dark .rdp-day { color: #e2e8f0; }
-.rdp-dark .rdp-day_selected,
-.rdp-dark .rdp-day_range_start,
-.rdp-dark .rdp-day_range_end {
-  background-color: rgba(124, 58, 237, 0.7);
-  color: #0f172a;
-}
-.rdp-dark .rdp-day_range_middle {
-  background-color: rgba(124, 58, 237, 0.18);
-  color: #e2e8f0;
-}
-
-/* Scrollbar polish for timeline / lists */
-.scrollbar-gantt {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--accent-500), 0.7) transparent;
-}
-
-.scrollbar-gantt::-webkit-scrollbar {
-  height: 10px;
-  width: 10px;
-}
-
-.scrollbar-gantt::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.scrollbar-gantt::-webkit-scrollbar-thumb {
-  background: rgba(var(--accent-500), 0.7);
-  border-radius: 9999px;
-  border: 3px solid transparent;
-  background-clip: padding-box;
-  box-shadow: 0 2px 8px rgba(2,6,23,0.5), inset 0 0 0 1px rgba(255,255,255,0.03);
-}
-
-.scrollbar-gantt:hover::-webkit-scrollbar-thumb {
-  background: rgba(var(--accent-600), 0.9);
-}
-
-/* Small utility for subtle separators */
-.sep-faint {
-  border-color: rgba(255,255,255,0.04);
-}
-
-/* Accessibility: ensure interactive elements have visible focus */
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 4px rgba(var(--accent-500), 0.12);
-}
-
-/* Keep tailwind classes available for dark theme specifics if needed */
-.bg-accent-500 {
-  background-color: rgba(var(--accent-500), 1);
-}
-.bg-accent-600 {
-  background-color: rgba(var(--accent-600), 1);
-}
-

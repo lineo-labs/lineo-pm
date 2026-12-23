@@ -6,72 +6,44 @@ title: Installation
 
 ## Prerequisites
 
-Before you begin, make sure the following tools are installed on your machine:
+- [Docker](https://docs.docker.com/get-docker/) with [Docker Compose](https://docs.docker.com/compose/install/) v2.
 
-- [Docker](https://docs.docker.com/get-docker/) — version 24 or later recommended
-- [Docker Compose](https://docs.docker.com/compose/install/) — v2 (included with Docker Desktop; available as `docker compose` on Linux)
+Nothing else is needed: the stack runs in containers built from official images, and the dependencies are installed when the containers start.
 
-No other local dependencies are required. The entire stack — backend, frontend, database, and background workers — runs inside containers.
-
-## Step-by-Step Setup
-
-### 1. Clone the Repository
+## Start Lineo
 
 ```bash
-git clone https://github.com/your-org/lineo-pm.git
+git clone https://github.com/lineo-labs/lineo-pm.git
 cd lineo-pm
+docker compose -f docker-compose.dev.yml up -d
 ```
 
-### 2. Start the Development Stack
+The first start installs the Python and Node dependencies, so it takes a minute or two. Then:
 
-```bash
-docker compose -f docker-compose.dev.yml up -d --build
-```
+| Service | URL |
+|---|---|
+| Web UI | [http://localhost:5173](http://localhost:5173) |
+| Backend API docs | [http://localhost:8000/docs](http://localhost:8000/docs) |
+| MCP endpoint | `http://localhost:8000/mcp` |
+| Setup instructions for agents | [http://localhost:8000/setup](http://localhost:8000/setup) |
 
-This command will:
+The database schema is created and migrated automatically on startup (Alembic). On an empty database a demo task is created on the board.
 
-- Build Docker images for the backend and frontend (first run takes a few minutes)
-- Start the FastAPI backend
-- Start the React/Vite frontend dev server
-- Start a PostgreSQL database
-- Start the Celery worker for background simulation jobs
-- Apply database migrations automatically
+## Configuration
 
-### 3. Verify the Stack is Running
+Set these on the `backend` service:
 
-```bash
-docker compose -f docker-compose.dev.yml ps
-```
-
-All services should show `running` or `Up` status.
-
-## What's Available After Startup
-
-| Service | URL | Description |
+| Variable | Default | Meaning |
 |---|---|---|
-| Frontend | [http://localhost:5173](http://localhost:5173) | React application (Vite dev server) |
-| Backend API | [http://localhost:8000](http://localhost:8000) | FastAPI REST API |
-| API Docs (Swagger) | [http://localhost:8000/docs](http://localhost:8000/docs) | Interactive OpenAPI documentation |
-| API Docs (ReDoc) | [http://localhost:8000/redoc](http://localhost:8000/redoc) | ReDoc API documentation |
+| `DATABASE_URL` | `postgresql+psycopg://lineo:lineo@localhost:5432/lineo` | SQLAlchemy URL (SQLite works too) |
+| `LINEO_TOKEN` | empty | Shared secret required on `/mcp` and `/api/agent-hooks` (`Authorization: Bearer …`) |
+| `CORS_ORIGINS` | `http://localhost:5173` | Comma separated UI origins |
+| `MCP_ALLOWED_HOSTS` | `127.0.0.1:*,localhost:*,[::1]:*,backend:*,host.docker.internal:*` | `Host` headers accepted on `/mcp` (`*` disables the check) |
 
-## About the Celery Worker
+## Troubleshooting
 
-Lineo-PM uses [Celery](https://docs.celeryq.dev/) for running Monte Carlo simulations asynchronously. When you trigger a simulation from the UI, the request is queued and processed in the background by the Celery worker container. The result is stored in the database and displayed in the frontend once the job completes.
+**Containers can't resolve names (`EAI_AGAIN`, `Temporary failure resolving`).** On corporate networks the containers inherit the host's VPN DNS servers, which may be unreachable. The compose file already gives the containers public resolvers (`1.1.1.1`, `8.8.8.8`); if your network blocks them, replace them with your company's DNS servers.
 
-The Celery worker and its broker (Redis) are started automatically as part of the `docker compose` setup — no additional configuration is required.
+**An agent running in a container can't reach Lineo.** Inside a container `localhost` is the container itself: use `http://host.docker.internal:8000` (start the container with `--add-host=host.docker.internal:host-gateway`).
 
-## Stopping the Stack
-
-```bash
-docker compose -f docker-compose.dev.yml down
-```
-
-To also remove the database volume (full reset):
-
-```bash
-docker compose -f docker-compose.dev.yml down -v
-```
-
-## Next Steps
-
-→ [Quick Start Guide](/getting-started/quick-start) — create your first project and explore the core features
+**Upgrading an existing database.** Older databases are converted on startup: the scenario-based planner keeps the tasks of its baseline scenario, and projects become tasks on the board (their steps become activities). Back up the database first.

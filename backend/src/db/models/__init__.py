@@ -1,13 +1,11 @@
-"""Package-level exports for database models.
-
-Exports the primary SQLAlchemy models used elsewhere in the application.
-"""
+"""Package-level exports for database models."""
 
 from src.db.models.base import Base
-from src.db.models.milestone import Milestone
-from src.db.models.project import Project
+from src.db.models.activity import Activity
+from src.db.models.agent import Agent
+from src.db.models.agent_event import AgentEvent
+from src.db.models.message import Message
 from src.db.models.task import Task
-from src.db.models.update import Update
-from src.db.models.relation import Relation
-from src.db.models.scenario import Scenario
-__all__ = ["Base", "Milestone", "Project", "Task", "Update", "Relation", "Scenario"]
+from src.db.models.task_label import TaskLabel
+
+__all__ = ["Base", "Activity", "Agent", "AgentEvent", "Message", "Task", "TaskLabel"]

@@ -1,0 +1,59 @@
+---
+title: "Steering: Pause, Stop, Checkpoints"
+---
+
+# Steering agents mid-run
+
+You can change the course of a running agent without restarting it. Lineo delivers your changes through the **hooks**, which run on every agent action — so they arrive within one tool call.
+
+## Edits and messages
+
+When you edit a task or its activities, or send a message, every agent on the task gets a `[LINEO]` notice after its next tool call:
+
+```
+[LINEO] Your task or your inbox changed while you were working.
+
+ACTIVITY CHANGES:
+~ modified #36 Guides (status todo) by the human
++ added #40 Add a FAQ page by the human
+
+    position 6
+    Add a short FAQ with the questions from the issues
+(call get_task for the full list of activities)
+
+NEW MESSAGES:
+- HUMAN: keep the pages short
+```
+
+The notice lists only what *others* changed since the version the agent last saw — with position, instructions and checkpoint flag — and is delivered once. The whole task is included only when many activities changed. Agents also get it in the answer of any Lineo MCP tool, so even clients without hooks follow your edits.
+
+Messages go to everyone on the task or to one agent (pick the recipient in the composer).
+
+## Pause
+
+**Pause** a task (board card or task header) and its agents stop:
+
+- the `PreToolUse` hook denies every tool except Lineo's, with the reason *"the human paused the task"*;
+- the agent calls `wait_for_human`, which waits until you decide;
+- the `Stop` hook won't let it give up meanwhile.
+
+While paused, edit the activities or write to the agent; then **Resume** and it continues from the updated task.
+
+## Stop
+
+**Stop** a task when its work should end now. Its agents are told to stop, summarize what they did and end their turn; the `Stop` hook lets them go and frees them for new work. The task moves to *Stopped*; you can **Reopen** it later.
+
+## Checkpoints
+
+Flag an activity with ⚑ (in the activity's hover actions, or when creating it). When an agent claims it:
+
+1. the activity is **not** assigned; the agent is told to call `wait_for_human` and its other tools are blocked;
+2. you see a yellow request: *"claude wants to start 03 Write tests"*, and the page title shows the count;
+3. you decide:
+   - **Approve** — the activity is assigned to the waiting agent and starts;
+   - **Reject** with an optional note — the activity stays to do, the agent receives your note and re-reads the task;
+   - **remove the flag** — the hold is lifted and the agent can claim normally.
+
+## Keeping agents going
+
+When an agent working on a task tries to end its turn while the task still has open activities, or while you sent it a message it hasn't read, the `Stop` hook asks it once to continue (or to explain why it stops). Agents that aren't on a task are never held.

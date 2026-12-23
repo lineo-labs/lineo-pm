@@ -1,0 +1,140 @@
+// Lineo plugin for opencode.
+//
+// Copy (or symlink) this file to `.opencode/plugin/lineo.js` in the repository the agents
+// work on (set LINEO_URL / LINEO_TOKEN if needed) and add the MCP server to opencode.json,
+// see README.md in this folder.
+//
+// It mirrors the Claude Code hooks: sessions and subagent sessions (child sessions) are
+// registered, tool calls are logged, what the agent writes and reasons is forwarded, task
+// changes and human messages are appended to the next tool output, tools are blocked while
+// the human holds the agent, and an idle session is nudged to continue when its task needs it.
+
+const LINEO_URL = process.env.LINEO_URL || "http://localhost:8000";
+const TOKEN = process.env.LINEO_TOKEN;
+let WORKSPACE;
+let BRANCH;
+const models = new Map(); // sessionID -> model id
+
+async function send(event, payload) {
+  const headers = { "Content-Type": "application/json" };
+  if (TOKEN) headers["Authorization"] = `Bearer ${TOKEN}`;
+  payload = { workspace: WORKSPACE, branch: BRANCH, model: models.get(payload.session_id), ...payload };
+  try {
+    const response = await fetch(`${LINEO_URL}/api/agent-hooks/opencode/${event}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ ...payload, hook_event_name: event }),
+      signal: AbortSignal.timeout(5000),
+    });
+    return response.ok ? await response.json() : {};
+  } catch {
+    return {}; // Lineo down: never break the agent
+  }
+}
+
+export const LineoPlugin = async ({ client, directory, worktree, $ }) => {
+  const refreshBranch = async () => {
+    try {
+      BRANCH = (await $`git -C ${worktree || directory || process.cwd()} rev-parse --abbrev-ref HEAD`.quiet().text()).trim() || undefined;
+    } catch {
+      BRANCH = undefined;
+    }
+  };
+  await refreshBranch();
+  WORKSPACE = String(worktree || directory || process.cwd()).replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  const parents = new Map(); // sessionID -> parentID
+  const callArgs = new Map(); // callID -> tool arguments, from "before" to "after"
+  const nudged = new Set(); // sessions already asked to continue since their last tool call
+
+  const inject = async (sessionID, text) => {
+    try {
+      await client.session.prompt({
+        path: { id: sessionID },
+        body: { noReply: true, parts: [{ type: "text", text }] },
+      });
+    } catch {
+      /* ignore */
+    }
+  };
+
+  return {
+    event: async ({ event }) => {
+      if (event.type === "session.created") {
+        const info = event.properties?.info ?? {};
+        if (info.parentID) parents.set(info.id, info.parentID);
+        const out = await send(info.parentID ? "SubagentStart" : "SessionStart", {
+          session_id: info.id,
+          parent_session_id: info.parentID,
+          agent_name: info.parentID ? info.title || "subagent" : "opencode",
+        });
+        if (out.context) await inject(info.id, out.context);
+      }
+
+      // the model each session runs on
+      if (event.type === "message.updated") {
+        const info = event.properties?.info;
+        if (info?.role === "assistant" && info.sessionID && info.modelID) models.set(info.sessionID, info.modelID);
+      }
+
+      // finished reasoning / text parts: what the agent thought and said
+      if (event.type === "message.part.updated") {
+        const part = event.properties?.part;
+        if (part && (part.type === "reasoning" || part.type === "text") && part.time?.end && part.text) {
+          await send("Transcript", {
+            session_id: part.sessionID,
+            parent_session_id: parents.get(part.sessionID),
+            transcript: [{
+              kind: part.type === "reasoning" ? "thinking" : "text", text: part.text,
+              ts: new Date(part.time.end).toISOString(), uuid: part.id,
+            }],
+          });
+        }
+      }
+
+      if (event.type === "session.idle") {
+        const sessionID = event.properties?.sessionID;
+        const parentID = parents.get(sessionID);
+        const out = await send(parentID ? "SubagentStop" : "Stop", {
+          session_id: sessionID,
+          parent_session_id: parentID,
+          stop_hook_active: nudged.has(sessionID),
+        });
+        if (out.decision === "block" && out.reason) {
+          nudged.add(sessionID);
+          await client.session.prompt({
+            path: { id: sessionID },
+            body: { parts: [{ type: "text", text: out.reason }] },
+          }).catch(() => {});
+        }
+      }
+    },
+
+    // Held at a checkpoint: block every non-Lineo tool until the human decides.
+    "tool.execute.before": async (input, output) => {
+      callArgs.set(input.callID, output.args ?? {});
+      const out = await send("PreToolUse", {
+        session_id: input.sessionID,
+        parent_session_id: parents.get(input.sessionID),
+        tool_name: input.tool,
+        tool_input: output.args ?? {},
+      });
+      if (out.decision === "block") throw new Error(out.reason);
+    },
+
+    "tool.execute.after": async (input, output) => {
+      nudged.delete(input.sessionID);
+      if (input.tool === "bash") await refreshBranch();
+      const args = callArgs.get(input.callID) ?? {};
+      callArgs.delete(input.callID);
+      const out = await send("PostToolUse", {
+        session_id: input.sessionID,
+        parent_session_id: parents.get(input.sessionID),
+        tool_name: input.tool,
+        tool_input: args,
+      });
+      if (out.context && typeof output.output === "string") {
+        output.output += `\n\n${out.context}`;
+      }
+    },
+  };
+};

@@ -4,7 +4,7 @@ const config = {
   logo: (
     <img
       src={`${basePath}/logo.png`}
-      alt="Lineo PM"
+      alt="Lineo"
       style={{ height: '22px', width: 'auto' }}
     />
   ),
@@ -16,7 +16,7 @@ const config = {
     defaultMenuCollapseLevel: 1,
   },
   footer: {
-    text: 'Lineo PM Documentation © 2026'
+    text: 'Lineo Documentation © 2026'
   }
 };
 

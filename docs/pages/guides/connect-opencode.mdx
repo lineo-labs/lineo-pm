@@ -1,0 +1,51 @@
+---
+title: Connect opencode & other MCP clients
+---
+
+# Connect opencode & other MCP clients
+
+## opencode
+
+Send opencode, in the repository it works on, the same message as every other agent:
+
+```
+Connect this repository to Lineo: read http://localhost:8000/setup and follow the instructions.
+```
+
+opencode recognizes itself and follows its section of the page.
+
+Or manually:
+
+1. Copy the plugin: `mkdir -p .opencode/plugin && curl -fsS http://localhost:8000/setup/opencode/lineo.js -o .opencode/plugin/lineo.js`
+2. Add the MCP server to `opencode.json`:
+
+   ```json
+   {
+     "mcp": {
+       "lineo": { "type": "remote", "url": "http://localhost:8000/mcp", "enabled": true }
+     }
+   }
+   ```
+3. Start opencode (with `LINEO_URL` / `LINEO_TOKEN` exported if needed).
+
+The plugin mirrors the Claude Code hooks:
+
+| opencode event | What it does |
+|---|---|
+| `session.created` | registers the session (child sessions as subagents) and injects the protocol and board |
+| `tool.execute.before` | blocks non-Lineo tools while the human holds the agent |
+| `tool.execute.after` | logs the tool call and appends the `[LINEO]` notice to the tool output |
+| `message.part.updated` | forwards completed reasoning and text |
+| `session.idle` | asks Lineo whether the agent may stop; if not, prompts it with the reason |
+
+> The opencode plugin API changes between releases; if an event stops working, check `integrations/opencode/lineo.js`.
+
+## Any MCP client
+
+The same message works: the agent follows the *Any other agent* section, which registers the MCP server in its client's configuration (or asks you to, if it isn't sure where). Manually: add `http://localhost:8000/mcp` as a Streamable HTTP MCP server (with `Authorization: Bearer <token>` if `LINEO_TOKEN` is set), then have the agent:
+
+1. call `register_agent(name, workspace)` and keep the returned `agent_key`;
+2. `start_task` or `join_task`;
+3. work through activities with `claim_activity` / `complete_activity`.
+
+Without hooks Lineo can't log tool calls, read reasoning or block the agent, but every Lineo tool answer still carries the `[LINEO]` notice with your changes, messages and pause / stop instructions.

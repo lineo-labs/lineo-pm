@@ -1,5 +1,14 @@
+# Containers copy the host's DNS servers, which point to the corporate VPN
+# resolvers and fail when the VPN is down: use public resolvers instead.
+# Image builds can't be given DNS servers, so no service is built: they use
+# official images and install their dependencies at startup.
+x-public-dns: &public_dns
+  - 1.1.1.1
+  - 8.8.8.8
+
 services:
   postgres:
+    restart: unless-stopped
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: lineo
@@ -10,58 +19,44 @@ services:
     volumes:
       - lineo_pgdata:/var/lib/postgresql/data
 
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6380:6379"
 
   backend:
-    build:
-      context: .
-      dockerfile: Dockerfile.dev
+    restart: unless-stopped
+    dns: *public_dns
+    image: python:3.11-slim
     env_file:
       - .env-dev
     environment:
       PYTHONPATH: /app/src
+      CORS_ORIGINS: "http://localhost:5173"
+      MCP_ALLOWED_HOSTS: "127.0.0.1:*,localhost:*,[::1]:*,backend:*,host.docker.internal:*"
+      LINEO_TOKEN: "${LINEO_TOKEN:-}"
     working_dir: /app/src
     volumes:
       - ./backend:/app/src
+      - ./integrations:/app/integrations:ro
+      - pip_cache:/root/.cache/pip
     depends_on:
       - postgres
-      - redis
     ports:
       - "8000:8000"
     command: >
-      bash -c "pip install -e /app/src  && uvicorn backend_main:app --host 0.0.0.0 --port 8000 --reload"
+      bash -c "pip install -e /app/src  && uvicorn backend_main:app --host 0.0.0.0 --port 8000 --reload --timeout-graceful-shutdown 3"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 5s
       timeout: 3s
       retries: 10
-      start_period: 10s
+      start_period: 180s
 
-  celery:
-    build:
-      context: .
-      dockerfile: Dockerfile.dev
-    env_file:
-      - .env-dev
-    environment:
-      PYTHONPATH: /app/src
-    working_dir: /app/src
-    volumes:
-      - ./backend:/app/src  
-    depends_on:
-      - postgres
-      - redis
-    command: >
-      bash -c "pip install -e /app/src && celery -A src.celery_app worker --loglevel=info"
 
   ui:
+    restart: unless-stopped
+    dns: *public_dns
     image: node:20-alpine
     working_dir: /app/frontend
     volumes:
-      - ./frontend:/app
+      - ./frontend:/app/frontend
     ports:
       - "5173:5173"
     depends_on:
@@ -73,9 +68,9 @@ services:
       sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 5173"
 
   docs:
-    build:
-      context: .
-      dockerfile: Dockerfile.docs
+    restart: unless-stopped
+    dns: *public_dns
+    image: node:20-alpine
     working_dir: /app/docs
     volumes:
       - ./docs:/app/docs
@@ -86,3 +81,4 @@ services:
 
 volumes:
   lineo_pgdata:
+  pip_cache:
