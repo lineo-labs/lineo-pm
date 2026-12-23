@@ -1,4 +1,4 @@
-import logo from "../assets/logo.png";
+import logo from "../assets/logo-mark.svg";
 import type { Agent, TaskCard } from "../lib/types";
 import { isLive } from "../lib/format";
 import { Icon } from "./ui/Icon";
@@ -40,9 +40,7 @@ export const Sidebar = ({ tasks, agents, workspaces, workspace, onWorkspace, onB
   return (
     <div className="flex h-full flex-col">
       <header className="flex h-14 items-center gap-2.5 px-4">
-        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-accent to-[#5b4bd6] shadow-[inset_0_1px_0_rgb(255_255_255/0.25)]">
-          <img src={logo} alt="" className="h-4 w-auto" />
-        </span>
+        <img src={logo} alt="" className="h-7 w-7" />
         <span className="text-[15px] font-semibold tracking-tight">Lineo</span>
         <span className="ml-auto rounded-md border border-line/10 px-1.5 py-px text-2xs text-fg-subtle">beta</span>
       </header>

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="frontend/src/assets/logo.png" width="150" alt="Lineo — AI agent coordination and tracking board" />
+<img src="frontend/src/assets/logo-mark.svg" width="88" alt="Lineo — AI agent coordination and tracking board" />
 
 # Lineo
 
@@ -78,6 +78,7 @@ chat 2026-12-08  "fix oauth docs"         ├─ Tests                      Wed 
 | **You can't steer without stopping.** Changing the plan means interrupting the agent or waiting for it to finish. | Edit activities, add new ones, send messages, pause or stop. **Changes reach the running agent on its next action** — no restart. |
 | **Agents step on each other.** Parallel subagents duplicate work or lose track of who does what. | Activities are **claimed** — no two agents on the same one. Subagents join their master's task automatically and get the results of previous activities handed over. |
 | **Agents lose the thread.** Long sessions get compacted; new sessions start from zero. | **Working memory** on the board: progress notes, `my_status`, post-compaction recovery, and `join_task` to resume exactly where any previous session stopped. |
+| **Nobody remembers *why*.** Summaries say what was done; the reasons — your requests, the constraints, the options dropped — stay buried in an old chat. | **The conversation is filed under the work.** Your requests and the agents' replies are kept per task and per activity, and any agent can read them back with `get_conversation` — even on a task finished weeks ago. |
 | **Nobody knows what got done.** Session logs give you conversations, not outcomes. | An **automatic work log**: every piece of work, its steps, results, branch, model and time spent — plus a daily/weekly/monthly **digest** you never had to write. |
 
 ---
@@ -114,6 +115,7 @@ chat 2026-12-08  "fix oauth docs"         ├─ Tests                      Wed 
 - **Recovery after context compaction**, straight from the board.
 - **Resume from any session:** `join_task` takes over activities left in progress by an inactive session and hands over notes, results, open to-dos and your last requests.
 - **Extend finished work:** agents reopen completed tasks instead of starting new ones.
+- **The conversation behind every task:** your requests (including the ones sent mid-run) and the agents' replies are filed under the task and the activity they belong to — reasoning optional, tool output left out. `get_conversation(task_id=…)` gives any agent the *why* behind past work.
 
 ### 📒 Automatic work log & digest
 - Per piece of work, not per session: a task can span many sessions and many agents.
@@ -204,22 +206,6 @@ Agent:  finish_task → summary, time spent, branch — all in tomorrow's digest
 
 ---
 
-## 🆚 How Lineo compares
-
-| | Agent task trackers<br/><sub>Taskmaster, Beads, Agent-MCP</sub> | Agent kanbans<br/><sub>Vibe Kanban, Conductor</sub> | Hook-based observability dashboards | Native client features<br/><sub>plan mode, permissions</sub> | **Lineo** |
-|---|:-:|:-:|:-:|:-:|:-:|
-| Agents track their own work | ✅ | ➖ | ➖ | ➖ | ✅ |
-| See every agent & subagent live | ➖ | ➖ | ✅ | ➖ | ✅ |
-| Steer a run **while it happens** | ❌ | ❌ | ❌ | ➖ | ✅ |
-| Enforced pause & checkpoints | ❌ | ❌ | ❌ | ➖ | ✅ |
-| Reasoning per step | ❌ | ➖ | ➖ | ❌ | ✅ |
-| Memory across sessions & compactions | ➖ | ❌ | ❌ | ❌ | ✅ |
-| Any MCP client | ✅ | ➖ | ➖ | ❌ | ✅ |
-
-**Lineo sits in between: the agents' own tracker, and your remote control.**
-
----
-
 ## ⚙️ Configuration
 
 | Variable | Default | Meaning |
@@ -284,6 +270,12 @@ Load the Lineo plugin for Claude Code. Subagents join their master's task automa
 <summary><b>Can an agent resume a task days later, from a different chat?</b></summary>
 
 Yes. History is organized by task, not by session. In any new chat, the agent calls `join_task` on the open (or finished) task and gets back notes, results of completed activities, open to-dos and your last requests — and takes over activities an inactive session left in progress.
+</details>
+
+<details>
+<summary><b>Can an agent find out why something was done a certain way?</b></summary>
+
+Yes. Lineo keeps the session conversation — your requests and the agents' replies — under each task and activity, including the request that started the task. An agent working on related code calls `get_conversation(task_id=…)` (or `activity_id=…`) and reads the constraints and decisions behind it, without digging through old chats.
 </details>
 
 <details>

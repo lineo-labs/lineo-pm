@@ -3,9 +3,9 @@ const basePath = process.env.GITHUB_PAGES === 'true' ? '/lineo-pm' : '';
 const config = {
   logo: (
     <img
-      src={`${basePath}/logo.png`}
+      src={`${basePath}/logo.svg`}
       alt="Lineo"
-      style={{ height: '22px', width: 'auto' }}
+      style={{ height: '28px', width: 'auto' }}
     />
   ),
   project: {
