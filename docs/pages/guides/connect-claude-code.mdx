@@ -1,0 +1,54 @@
+---
+title: Connect Claude Code
+---
+
+# Connect Claude Code
+
+## The quick way
+
+In the repository the agent works on, send Claude Code the same message you'd send any agent:
+
+```
+Connect this repository to Lineo: read http://localhost:8000/setup and follow the instructions.
+```
+
+The [`/setup`](/api-reference/hooks#setup) page is shared by every client; Claude Code recognizes itself and follows its section, which tells it to:
+
+1. download the hook script to `.claude/lineo-hook.mjs`;
+2. add the `lineo` server to `.mcp.json`;
+3. merge `LINEO_URL` and the hooks into `.claude/settings.json`;
+4. check that Lineo answers and ask you to **restart the session**.
+
+After the restart, approve the `lineo` MCP server and the hooks. From then on every session starts with the board of the repository.
+
+## With the plugin
+
+`integrations/claude-code` is a Claude Code plugin with the hooks, the hook script and the MCP server:
+
+```bash
+claude --plugin-dir /path/to/lineo-pm/integrations/claude-code
+```
+
+Set `LINEO_URL` if Lineo isn't on `http://localhost:8000`, and `LINEO_TOKEN` if the server requires one.
+
+## For every repository at once
+
+Put the hooks (and the script) in `~/.claude/settings.json` / `~/.claude/` instead of the repository. Sessions are grouped by workspace automatically, so one configuration covers all your repositories.
+
+## What the hooks do
+
+| Hook | What Lineo does |
+|---|---|
+| `SessionStart` | registers the agent, injects the protocol, its `agent_key` and the open tasks of the workspace (or its own task); after a compaction or resume also its status |
+| `UserPromptSubmit` | records your request on the task and delivers changes and messages |
+| `PreToolUse` | blocks every non-Lineo tool while the task is paused or stopped, or a checkpoint waits for you |
+| `PostToolUse` | logs the tool call, stores the to-do list and the new transcript blocks, delivers changes and messages; on the first file edit without a task, reminds the agent to put the work on the board |
+| `SubagentStart` / `SubagentStop` | registers the subagent on its master's task / stores its reasoning and marks it done |
+| `Stop` | keeps an agent with open work going (once), holds it while paused, lets it go when the task is stopped |
+| `SessionEnd` | marks the agent done |
+
+The hook script only needs Node, which Claude Code already has. If Lineo is unreachable it prints nothing and exits successfully, so the agent is never blocked by Lineo being down.
+
+## Running Claude Code in a container
+
+Inside a container `localhost` is the container. Start it with `--add-host=host.docker.internal:host-gateway` and use `http://host.docker.internal:8000` in the setup URL; `host.docker.internal` is already accepted by the MCP endpoint.

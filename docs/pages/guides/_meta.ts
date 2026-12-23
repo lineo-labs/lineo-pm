@@ -1,5 +1,5 @@
 export default {
-  "create-project": "Create a Project",
-  "scenario-planning": "Scenario Planning",
-  "risk-analysis": "Risk Analysis"
+  "connect-claude-code": "Connect Claude Code",
+  "connect-opencode": "Connect opencode & other MCP clients",
+  steering: "Steering Agents Mid-Run"
 };

@@ -1,631 +1,128 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { AppShell } from "./components/AppShell";
-import { CrossProjectGantt } from "./components/CrossProjectGantt";
-import { MainSection } from "./components/MainSection";
+import { Board } from "./components/Board/Board";
+import { Digest } from "./components/Digest/Digest";
+import { ConnectAgents } from "./components/Run/ConnectAgents";
+import { TaskView } from "./components/Run/RunView";
 import { Sidebar } from "./components/Sidebar";
-import {
-  createProject,
-  createTask,
-  createUpdate,
-  createMilestone,
-  deleteTask,
-  deleteMilestone,
-  fetchMilestones,
-  fetchProjects,
-  fetchScenarios,
-  fetchScenarioTasks,
-  getAllTasks,
-  fetchUpdates,
-  reorderTasks,
-  updateMilestone,
-  updateProject,
-  updateTask,
-  setTaskDependencies,
-} from "./lib/api";
-import { addDays, parseISODate, toISODate } from "./lib/dateRange";
-import type { Milestone, Project, ProjectUpdate, Task, TaskStatus } from "./lib/types";
+import { Icon } from "./components/ui/Icon";
+import { Modal } from "./components/ui/Modal";
+import { ToastProvider } from "./components/ui/Toast";
+import { useBoardLive } from "./lib/useLive";
+
+type Route = { name: "board" } | { name: "digest" } | { name: "task"; id: number };
+
+const parseHash = (): Route => {
+  if (window.location.hash.startsWith("#/digest")) return { name: "digest" };
+  const match = window.location.hash.match(/^#\/task\/(\d+)/);
+  return match ? { name: "task", id: Number(match[1]) } : { name: "board" };
+};
+
+const useNow = (intervalMs: number) => {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(id);
+  }, [intervalMs]);
+  return now;
+};
+
+const WS_KEY = "lineo.workspace";
 
 export const App = () => {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [selectedScenarioId, setSelectedScenarioId] = useState<number | null>(null);
-  const [milestones, setMilestones] = useState<Milestone[]>([]);
-  const [updates, setUpdates] = useState<ProjectUpdate[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  // Clear scenario selection when project changes to force baseline loading
-  useEffect(() => {
-    setSelectedScenarioId(null);
-  }, [selectedProjectId]);
+  const board = useBoardLive();
+  const now = useNow(5000);
+  const [route, setRoute] = useState<Route>(parseHash);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [workspace, setWorkspaceState] = useState<string | undefined>(() => {
+    try {
+      return window.localStorage.getItem(WS_KEY) || undefined;
+    } catch {
+      return undefined;
+    }
+  });
 
   useEffect(() => {
-    let active = true;
-    setIsLoading(true);
-    fetchProjects()
-      .then((data) => {
-        if (!active) {
-          return;
-        }
-        setProjects(data);
-        setSelectedProjectId(null);
-        setError(null);
-      })
-      .catch((err) => {
-        if (!active) {
-          return;
-        }
-        setError(err instanceof Error ? err.message : "API error");
-      })
-      .finally(() => {
-        if (active) {
-          setIsLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-
+    const onHash = () => setRoute(parseHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  const setWorkspace = useCallback((ws?: string) => {
+    setWorkspaceState(ws);
+    try {
+      if (ws) window.localStorage.setItem(WS_KEY, ws);
+      else window.localStorage.removeItem(WS_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+
+  const openTask = (id: number) => {
+    window.location.hash = `#/task/${id}`;
+  };
+  const openBoard = () => {
+    if (window.location.hash) window.location.hash = "#/";
+  };
+  const openDigest = () => {
+    window.location.hash = "#/digest";
+  };
+
+  const waiting = board.tasks.reduce((n, t) => n + t.waitingApproval, 0);
   useEffect(() => {
-    if (!selectedProjectId) {
-      setTasks([]);
-      return;
-    }
-    let active = true;
-    getAllTasks(selectedProjectId)
-      .then((data) => {
-        if (!active) {
-          return;
-        }
-        setTasks(data);
-      })
-      .catch((err) => {
-        if (!active) {
-          return;
-        }
-        setError(err instanceof Error ? err.message : "API error");
-      });
+    if (route.name === "board") document.title = waiting ? `(${waiting}) Waiting · Lineo` : "Lineo";
+  }, [waiting, route.name]);
 
-    return () => {
-      active = false;
-    };
-  }, [selectedProjectId]);
-
-  useEffect(() => {
-    if (!selectedProjectId) {
-      setUpdates([]);
-      return;
-    }
-    let active = true;
-    fetchUpdates(selectedProjectId)
-      .then((data) => {
-        if (!active) {
-          return;
-        }
-        setUpdates(data);
-      })
-      .catch((err) => {
-        if (!active) {
-          return;
-        }
-        setError(err instanceof Error ? err.message : "API error");
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [selectedProjectId]);
-
-  useEffect(() => {
-    if (!selectedProjectId) {
-      setMilestones([]);
-      return;
-    }
-    let active = true;
-    // load tasks for the baseline scenario if selected
-    const load = async () => {
-      if (!selectedScenarioId) {
-        // if no selected scenario, try to fetch scenarios and pick baseline
-        try {
-          const scenarios = await fetchScenarios(selectedProjectId);
-          if (scenarios.length === 0) {
-            if (!active) return;
-            setTasks([]);
-            setError("No scenarios found for project");
-            return;
-          }
-          
-          // Find baseline scenario or fallback to first scenario
-          const baseline = scenarios.find((s: any) => (s as any).isBaseline === true) ?? scenarios[0];
-          if (baseline) {
-            setSelectedScenarioId(baseline.id);
-            const t = await fetchScenarioTasks(baseline.id);
-            if (!active) return;
-            setTasks(t.map((st) => ({
-              id: st.id,
-              scenarioId: st.scenarioId,
-              title: st.title,
-              description: st.description ?? undefined,
-              status: st.status,
-              startDate: st.startDate,
-              endDate: st.endDate,
-              dependencies: st.dependencies ?? [],
-              orderIndex: st.orderIndex,
-            })));
-          } else {
-            if (!active) return;
-            setTasks([]);
-            setError("No valid scenarios found for project");
-          }
-        } catch (err) {
-          if (!active) return;
-          setError(err instanceof Error ? err.message : "Failed to load baseline scenario");
-          setTasks([]);
-        }
-        return;
-      }
-
-      // if scenario selected, fetch its tasks
-      try {
-        const t = await fetchScenarioTasks(selectedScenarioId);
-        if (!active) return;
-        setTasks(t.map((st) => ({
-          id: st.id,
-          scenarioId: st.scenarioId,
-          title: st.title,
-          description: st.description ?? undefined,
-          status: st.status,
-          startDate: st.startDate,
-          endDate: st.endDate,
-          dependencies: st.dependencies ?? [],
-          orderIndex: st.orderIndex,
-        })));
-      } catch (err) {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : "API error");
-      }
-    };
-
-    load();
-
-    return () => {
-      active = false;
-    };
-  }, [selectedProjectId, selectedScenarioId]);
-
-  const selectedProject = useMemo<Project | undefined>(() => {
-    return projects.find((project) => project.id === selectedProjectId);
-  }, [projects, selectedProjectId]);
-
-  const sortedTasks = useMemo<Task[]>(() => {
-    return [...tasks].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
-  }, [tasks]);
-
-  const handleCreateProject = async (payload: {
-    name: string;
-    description?: string;
-    startDate: string;
-    endDate: string;
-  }) => {
-    try {
-      const project = await createProject(payload);
-      setProjects((prev) => [...prev, project]);
-      setSelectedProjectId(project.id);
-      // load scenarios for the newly created project and select baseline if present
-      try {
-        const scenarios = await fetchScenarios(project.id);
-        const baseline = scenarios.find((s: any) => (s as any).isBaseline === true) ?? scenarios[0];
-        setSelectedScenarioId(baseline?.id ?? null);
-      } catch (e) {
-        setSelectedScenarioId(null);
-      }
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Project creation error");
-    }
-  };
-
-  const handleCreateTask = async (payload: {
-    title: string;
-    description?: string;
-    status: TaskStatus;
-    startDate: string;
-    endDate: string;
-  }) => {
-    if (!selectedScenarioId) {
-      return;
-    }
-    try {
-      const task = await createTask({
-        scenarioId: selectedScenarioId,
-        ...payload,
-      });
-      setTasks((prev) => [...prev, task]);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Task creation error");
-    }
-  };
-
-  const handleCreateUpdate = async (payload: { text: string; taskId?: number }) => {
-    const targetTask = payload.taskId ? tasks.find((task) => task.id === payload.taskId) : undefined;
-    const projectId = selectedProjectId;
-    if (!projectId) {
-      return;
-    }
-    try {
-      const update = await createUpdate({
-        projectId,
-        text: payload.text,
-        taskId: payload.taskId,
-      });
-      setUpdates((prev) => [update, ...prev]);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Update creation error");
-    }
-  };
-
-  const handleCreateMilestone = async (payload: {
-    title: string;
-    description?: string;
-    targetDate: string;
-  }) => {
-    if (!selectedProjectId) {
-      return;
-    }
-    try {
-      const milestone = await createMilestone({
-        projectId: selectedProjectId,
-        ...payload,
-      });
-      setMilestones((prev) =>
-        [...prev, milestone].sort((a, b) => a.targetDate.localeCompare(b.targetDate))
-      );
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Milestone creation error");
-    }
-  };
-
-  const handleUpdateTask = async (
-    taskId: number,
-    payload: {
-      title: string;
-      description?: string;
-      status: TaskStatus;
-      startDate: string;
-      endDate: string;
-      dependencies?: number[];
-    }
-  ) => {
-    const previous = tasks;
-    // minimal optimistic update
-    setTasks((prev) => prev.map((task) => (task.id === taskId ? { ...task, ...payload } : task)));
-    try {
-      // first synchronize relations if dependencies provided
-      if (payload.dependencies) {
-        await setTaskDependencies(taskId, payload.dependencies, selectedScenarioId ?? undefined);
-      }
-      await updateTask(taskId, payload);
-      // reload full list from server to get propagated changes
-      const all = selectedScenarioId ? await getAllTasks(selectedScenarioId) : [];
-      setTasks(all);
-      setError(null);
-    } catch (err) {
-      setTasks(previous);
-      setError(err instanceof Error ? err.message : "Task update error");
-    }
-  };
-
-  const handleAdjustTaskDates = async (
-    taskId: number,
-    mode: "start" | "end",
-    deltaDays: number
-  ) => {
-    if (deltaDays === 0) {
-      return;
-    }
-    const target = tasks.find((task) => task.id === taskId);
-    if (!target) {
-      return;
-    }
-    const currentStart = parseISODate(target.startDate);
-    const currentEnd = parseISODate(target.endDate);
-
-    let nextStart = currentStart;
-    let nextEnd = currentEnd;
-
-    if (mode === "start") {
-      nextStart = addDays(currentStart, deltaDays);
-      if (nextStart > currentEnd) {
-        nextStart = currentEnd;
-      }
-    } else {
-      nextEnd = addDays(currentEnd, deltaDays);
-      if (nextEnd < currentStart) {
-        nextEnd = currentStart;
-      }
-    }
-
-    await handleUpdateTask(taskId, {
-      title: target.title,
-      description: target.description,
-      status: target.status,
-      startDate: toISODate(nextStart),
-      endDate: toISODate(nextEnd),
-    });
-  };
-
-  const handleMoveTaskDates = async (taskId: number, deltaDays: number) => {
-    if (deltaDays === 0) {
-      return;
-    }
-    const target = tasks.find((task) => task.id === taskId);
-    if (!target) {
-      return;
-    }
-
-    // build map: predecessor -> [dependents]
-    const dependentsMap = new Map<number, number[]>();
-    for (const t of tasks) {
-      for (const dep of t.dependencies ?? []) {
-        const list = dependentsMap.get(dep) ?? [];
-        list.push(t.id);
-        dependentsMap.set(dep, list);
-      }
-    }
-
-    // collect all descendants of the moved task (BFS)
-    const affected = new Set<number>();
-    const queue: number[] = [taskId];
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      const deps = dependentsMap.get(cur) ?? [];
-      for (const d of deps) {
-        if (!affected.has(d)) {
-          affected.add(d);
-          queue.push(d);
-        }
-      }
-    }
-    // include the original task
-    affected.add(taskId);
-
-    const previous = tasks;
-
-    // apply optimistic update: shift all affected tasks by deltaDays
-    const nextTasks = tasks.map((t) => {
-      if (!affected.has(t.id)) return t;
-      const s = parseISODate(t.startDate);
-      const e = parseISODate(t.endDate);
-      return {
-        ...t,
-        startDate: toISODate(addDays(s, deltaDays)),
-        endDate: toISODate(addDays(e, deltaDays)),
-      };
-    });
-
-    setTasks(nextTasks);
-
-    try {
-      // update server in an order where predecessors are updated before dependents
-      const updateOrder: number[] = [];
-      const seen = new Set<number>();
-      const q: number[] = [taskId];
-      seen.add(taskId);
-      while (q.length > 0) {
-        const cur = q.shift()!;
-        updateOrder.push(cur);
-        const deps = dependentsMap.get(cur) ?? [];
-        for (const d of deps) {
-          if (!seen.has(d)) {
-            seen.add(d);
-            q.push(d);
-          }
-        }
-      }
-
-      for (const id of updateOrder) {
-        const t = nextTasks.find((x) => x.id === id);
-        if (!t) continue;
-        await updateTask(id, {
-          title: t.title,
-          description: t.description,
-          status: t.status,
-          startDate: t.startDate,
-          endDate: t.endDate,
-        });
-      }
-      setError(null);
-    } catch (err) {
-      // rollback on error
-      setTasks(previous);
-      setError(err instanceof Error ? err.message : "Task update error");
-    }
-  };
-
-  const handleDeleteTask = async (taskId: number) => {
-    const previous = tasks;
-    setTasks((prev) => prev.filter((task) => task.id !== taskId));
-    try {
-      await deleteTask(taskId);
-      setError(null);
-    } catch (err) {
-      setTasks(previous);
-      setError(err instanceof Error ? err.message : "Task deletion error");
-    }
-  };
-
-  const handleReorderTasks = async (orderedIds: number[]) => {
-    const previous = tasks;
-    const taskMap = new Map(previous.map((task) => [task.id, task]));
-    const nextTasks: Task[] = [];
-
-    orderedIds.forEach((taskId, index) => {
-      const task = taskMap.get(taskId);
-      if (!task) {
-        return;
-      }
-      nextTasks.push({
-        ...task,
-        orderIndex: index + 1,
-      });
-    });
-
-    if (nextTasks.length !== previous.length) {
-      return;
-    }
-
-    setTasks(nextTasks);
-    try {
-      const updated = await reorderTasks(orderedIds, selectedScenarioId ?? undefined);
-      setTasks(updated);
-      setError(null);
-    } catch (err) {
-      setTasks(previous);
-      setError(err instanceof Error ? err.message : "Task reorder error");
-    }
-  };
-
-  const handleUpdateProject = async (
-    projectId: number,
-    payload: {
-      name: string;
-      description?: string;
-      startDate: string;
-      endDate: string;
-    }
-  ) => {
-    const previous = projects;
-    setProjects((prev) => prev.map((project) => (project.id === projectId ? { ...project, ...payload } : project)));
-    try {
-      const updated = await updateProject(projectId, payload);
-      setProjects((prev) => prev.map((project) => (project.id === projectId ? updated : project)));
-      setError(null);
-    } catch (err) {
-      setProjects(previous);
-      setError(err instanceof Error ? err.message : "Project update error");
-    }
-  };
-
-  const handleUpdateMilestone = async (
-    milestoneId: number,
-    payload: {
-      title: string;
-      description?: string;
-      targetDate: string;
-    }
-  ) => {
-    const previous = milestones;
-    setMilestones((prev) =>
-      prev
-        .map((milestone) =>
-          milestone.id === milestoneId ? { ...milestone, ...payload } : milestone
-        )
-        .sort((a, b) => a.targetDate.localeCompare(b.targetDate))
-    );
-    try {
-      const updated = await updateMilestone(milestoneId, payload);
-      setMilestones((prev) =>
-        prev
-          .map((milestone) => (milestone.id === milestoneId ? updated : milestone))
-          .sort((a, b) => a.targetDate.localeCompare(b.targetDate))
-      );
-      setError(null);
-    } catch (err) {
-      setMilestones(previous);
-      setError(err instanceof Error ? err.message : "Milestone update error");
-    }
-  };
-
-  const handleDeleteMilestone = async (milestoneId: number) => {
-    const previous = milestones;
-    setMilestones((prev) => prev.filter((milestone) => milestone.id !== milestoneId));
-    try {
-      await deleteMilestone(milestoneId);
-      setError(null);
-    } catch (err) {
-      setMilestones(previous);
-      setError(err instanceof Error ? err.message : "Milestone deletion error");
-    }
-  };
-
-  const handleMoveMilestone = async (milestoneId: number, deltaDays: number) => {
-    if (deltaDays === 0) {
-      return;
-    }
-    const target = milestones.find((milestone) => milestone.id === milestoneId);
-    if (!target) {
-      return;
-    }
-    const currentDate = parseISODate(target.targetDate);
-    const nextDate = addDays(currentDate, deltaDays);
-    const previous = milestones;
-    setMilestones((prev) =>
-      prev.map((milestone) =>
-        milestone.id === milestoneId ? { ...milestone, targetDate: toISODate(nextDate) } : milestone
-      )
-    );
-    try {
-      const updated = await updateMilestone(milestoneId, { targetDate: toISODate(nextDate) });
-      setMilestones((prev) =>
-        prev.map((milestone) => (milestone.id === milestoneId ? updated : milestone))
-      );
-      setError(null);
-    } catch (err) {
-      setMilestones(previous);
-      setError(err instanceof Error ? err.message : "Milestone update error");
-    }
-  };
+  const main = board.error && !board.tasks.length ? (
+    <div className="flex flex-1 items-center justify-center p-8 text-center">
+      <div className="max-w-sm">
+        <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-st-danger/10 text-st-danger">
+          <Icon name="alert" size={18} />
+        </div>
+        <p className="text-sm font-medium">Can't reach the Lineo backend</p>
+        <p className="mt-1 text-sm text-fg-subtle">{board.error}</p>
+        <button type="button" className="btn-secondary mt-4" onClick={board.refresh}>
+          Retry
+        </button>
+      </div>
+    </div>
+  ) : route.name === "task" ? (
+    <TaskView key={route.id} taskId={route.id} now={now} onBack={openBoard} onDeleted={openBoard} onOpenTask={openTask} />
+  ) : route.name === "digest" ? (
+    <Digest workspace={workspace} now={now} onOpenTask={openTask} />
+  ) : (
+    <Board live={board} now={now} workspace={workspace} onOpenTask={openTask} onConnect={() => setConnectOpen(true)} />
+  );
 
   return (
-    <AppShell
-      sidebar={
-        <Sidebar
-          projects={projects}
-          selectedProjectId={selectedProjectId}
-          onSelectProject={setSelectedProjectId}
-          onCreateProject={handleCreateProject}
-        />
-      }
-      main={
-        <div className="flex flex-col gap-6">
-          <CrossProjectGantt
-            projects={projects}
-            onSelectProject={setSelectedProjectId}
+    <ToastProvider>
+      <AppShell
+        sidebar={
+          <Sidebar
+            tasks={board.tasks}
+            agents={board.agents}
+            workspaces={board.workspaces}
+            workspace={workspace}
+            onWorkspace={setWorkspace}
+            onBoard={openBoard}
+            onDigest={openDigest}
+            route={route.name}
+            onConnect={() => setConnectOpen(true)}
+            now={now}
           />
-          {selectedProjectId && (
-            <MainSection
-              project={selectedProject}
-              tasks={sortedTasks}
-              updates={updates}
-              onCreateTask={handleCreateTask}
-              onCreateUpdate={handleCreateUpdate}
-              onCreateMilestone={handleCreateMilestone}
-              onUpdateMilestone={handleUpdateMilestone}
-              onDeleteMilestone={handleDeleteMilestone}
-              onUpdateTask={handleUpdateTask}
-              onDeleteTask={handleDeleteTask}
-              onAdjustTaskDates={handleAdjustTaskDates}
-              onMoveTaskDates={handleMoveTaskDates}
-              onReorderTasks={handleReorderTasks}
-              milestones={milestones}
-              onMoveMilestone={handleMoveMilestone}
-              onUpdateProject={handleUpdateProject}
-              loading={isLoading}
-              error={error}
-              selectedScenarioId={selectedScenarioId}
-              onSelectScenario={setSelectedScenarioId}
-            />
-          )}
-        </div>
-      }
-    />
+        }
+        main={main}
+      />
+      <Modal
+        open={connectOpen}
+        onClose={() => setConnectOpen(false)}
+        title="Connect agents"
+        description="One message for every agent: once connected, its sessions show up on the board."
+        width={620}
+      >
+        <ConnectAgents />
+      </Modal>
+    </ToastProvider>
   );
 };

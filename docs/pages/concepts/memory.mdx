@@ -1,0 +1,33 @@
+---
+title: Memory & Reasoning
+---
+
+# Memory & Reasoning
+
+Lineo is not only your view of the agents — it is also the agents' memory of their own work.
+
+## Progress notes
+
+While working, an agent leaves short notes on its activity with `log_progress` — what it did, what's next, caveats. You see them live in the feed and in the activity detail.
+
+## Where am I?
+
+`my_status` returns, for the calling agent: its task, the activity it is on with its notes, holds (pause, checkpoint), the activities it completed and its to-do list. After a **context compaction** (or a resumed session) the `SessionStart` hook injects the same status automatically, so the agent picks up where it left off.
+
+## Handover
+
+When an agent claims an activity, Lineo includes the results of the activities completed right before it. A subagent starting on step 3 knows what steps 1 and 2 produced.
+
+## Reasoning and transcript
+
+The Claude Code hook script reads the session **transcript** incrementally and sends Lineo what the agent **reasoned** and **wrote** since the last event; a subagent's transcript is read when it finishes. The opencode plugin forwards completed reasoning and text parts. Each block carries the time it was written and its transcript message id, so Lineo files it under the activity the agent had in progress **at that moment** — even when it arrives later, as a subagent's does.
+
+## Conversation
+
+The human's requests (including messages sent while the agent works) and the agent's replies form the **conversation** of a task. The request that leads an agent to start or join a task comes before the task exists: when the agent starts or joins it, that request and what the agent said since move into the task (unless they already belong to another open task).
+
+Any agent can read it back with `get_conversation(task_id=…)` or `get_conversation(activity_id=…)` — for a finished task too — to recover *why* past work was done that way: the constraints, the alternatives dropped, what the human asked. Reasoning is left out unless `thinking=True`. The same is served at `GET /api/tasks/{id}/conversation` (JSON) and `/conversation.md` (text). Tool output is never part of it.
+
+Click an activity to read, per agent and subagent and in order: reasoning (collapsible), text, tool calls, notes, status changes and the result. Filter by agent or hide tool calls.
+
+> Depending on the model, the reasoning stored in the transcript may be summarized or not readable. The agent's text is always available.

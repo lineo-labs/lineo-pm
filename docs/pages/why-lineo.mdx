@@ -1,49 +1,35 @@
 ---
-title: Why Lineo?
+title: Why Lineo
 ---
 
-# Why Lineo?
+# Why Lineo
 
-## The Problem with Traditional Task Trackers
+Coding agents now work for a long time on their own, and they spawn subagents. That is great until you need to answer simple questions: *what is it doing right now? why did it choose that? can I change the plan without starting over?*
 
-Most project management tools are built around **boards, tickets, and statuses**. They answer the question "what is everyone working on?" — but they struggle to answer the question that actually matters to decision-makers:
+Lineo answers them with a shared board between you and your agents.
 
-> *If this task slips by a week, what is the new expected delivery date for the project?*
+## The problem
 
-Traditional tools require you to manually update dates, re-sequence tasks, and re-run reports every time something changes. They don't model the *relationships* between work items in a way that propagates change automatically.
+- **You can't see the work.** A terminal scrolls by; a subagent's work is mostly hidden. There is no single place that says "this is the task, these are the steps, this one is in progress, by this agent".
+- **You can't steer without stopping.** If the plan should change while the agent is working, the usual options are to interrupt it or wait until it ends.
+- **Agents lose the thread.** Long sessions get compacted; subagents start with little context; nobody remembers what the previous step produced.
 
-The result: plans go stale almost immediately, and teams spend more time updating tracking tools than using them to make decisions. Project managers are left to guess the downstream impact of changes, and stakeholders are left with static reports that don't reflect the current reality.
+## What Lineo does differently
 
-## The Decision-Support Philosophy
-
-Lineo-PM starts from a different premise: **time is the primary axis of project planning**, not status.
-
-The core question is not "is this task done?" but "when does this task end, and what does that mean for everything that depends on it?"
-
-This is what we call a **time-first UX**: the Gantt chart is the primary interface, not a board, not a backlog. Every interaction is about moving work through time and understanding the ripple effects.
-
-Decisions are first-class citizens in Lineo. You don't just move a task — you model a decision, see its impact, compare it against alternatives, and then choose.
-
-## With Lineo You Can…
-
-- **Drag a task** and immediately see every downstream dependency shift in real time
-- **Create a scenario** to model "what if we delay the launch?" without touching your baseline plan
-- **Compare scenarios side by side** and choose the one with the best risk/reward tradeoff
-- **Run a Monte Carlo simulation** and know the probability your project will slip before it does
-- **Identify the critical path** and the tasks that carry the most risk to your delivery date
-- **Promote a scenario to baseline** when you commit to a new plan
-- **Add narrative updates** to document the reasoning behind decisions for future reference
-
-## Designed For
-
-Lineo-PM is built for people who own timelines and are accountable for delivery:
-
-| Audience | Use Case |
+| | Lineo |
 |---|---|
-| **Project Managers** | Dependency-aware scheduling, risk tracking, scenario comparison |
-| **CTOs & Tech Leads** | Engineering timeline modeling, capacity impact analysis |
-| **Founders & CEOs** | Launch date risk assessment, investor-ready delivery forecasts |
-| **Product Leaders** | Release planning with confidence intervals, scenario tradeoffs |
-| **Executives** | Portfolio-level planning, probabilistic delivery insights |
+| **Work becomes visible by itself** | Agents put each request on the board as a task, with activities. No setup per repository. |
+| **You steer a running agent** | Edits, messages, pause and stop reach the agent on its next action, through the hooks — no restart. |
+| **Rules are enforced, not suggested** | A paused task or a pending checkpoint blocks the agent's tools until you decide. |
+| **The reasoning is kept** | Click an activity to read what each agent and subagent thought, said and did on it. |
+| **Agents remember** | Notes, handed-over results and post-compaction recovery come from the same board. |
+| **Any client** | Claude Code and opencode out of the box; any MCP client can use the board. |
 
-If you have ever updated a project plan only to realize it was already wrong by the time you finished — Lineo was built for you.
+## How it compares
+
+- **Agent task trackers** (Taskmaster, Beads, Agent-MCP): agents track their own work, but there is no human control surface.
+- **Agent kanbans** (Vibe Kanban, Conductor): each card launches an isolated agent session and you review the result at the end; you don't steer a run while it happens.
+- **Observability dashboards** built on hooks: you see everything, but you can't act.
+- **Native client features** (plan mode, permissions): approval of the initial plan or of single actions, not of a plan that changes while agents work.
+
+Lineo sits in between: the agents' own tracker, and your remote control.

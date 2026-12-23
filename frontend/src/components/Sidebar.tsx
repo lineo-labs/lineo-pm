@@ -1,78 +1,109 @@
-import { useState } from "react";
-
-import type { Project } from "../lib/types";
-import { CreateProjectButton } from "./CreateProjectButton";
-import { CreateProjectForm } from "./CreateProjectForm";
-import { ProjectSelector } from "./ProjectSelector";
 import logo from "../assets/logo.png";
+import type { Agent, TaskCard } from "../lib/types";
+import { isLive } from "../lib/format";
+import { Icon } from "./ui/Icon";
 
 interface SidebarProps {
-  projects: Project[];
-  selectedProjectId: number | null;
-  onSelectProject: (projectId: number | null) => void;
-  onCreateProject: (payload: {
-    name: string;
-    description?: string;
-    startDate: string;
-    endDate: string;
-  }) => Promise<void> | void;
+  tasks: TaskCard[];
+  agents: Agent[];
+  workspaces: string[];
+  workspace?: string;
+  onWorkspace: (workspace?: string) => void;
+  onBoard: () => void;
+  onDigest: () => void;
+  route: "board" | "digest" | "task";
+  onConnect: () => void;
+  now: number;
 }
 
-export const Sidebar = ({
-  projects,
-  selectedProjectId,
-  onSelectProject,
-  onCreateProject,
-}: SidebarProps) => {
-  const [showCreateForm, setShowCreateForm] = useState(false);
+export const Sidebar = ({ tasks, agents, workspaces, workspace, onWorkspace, onBoard, onDigest, route, onConnect, now }: SidebarProps) => {
+  const open = (ws?: string) =>
+    tasks.filter((t) => (ws ? t.workspace === ws : true) && ["todo", "in_progress", "paused"].includes(t.status)).length;
+  const waiting = tasks.reduce((n, t) => n + t.waitingApproval + (t.status === "paused" ? 1 : 0), 0);
+  const live = agents.filter((a) => isLive(a, now)).length;
 
-  const handleCreateProject = async (payload: {
-    name: string;
-    description?: string;
-    startDate: string;
-    endDate: string;
-  }) => {
-    await onCreateProject(payload);
-    setShowCreateForm(false);
-  };
+  const Item = ({ active, onClick, icon, label, count }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string; count?: number }) => (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors ${
+        active ? "bg-line/[0.07] text-fg" : "text-fg-muted hover:bg-line/[0.04] hover:text-fg"
+      }`}
+    >
+      <span className={active ? "text-accent-fg" : "text-fg-subtle"}>{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {count !== undefined && count > 0 && <span className="text-2xs tabular-nums text-fg-subtle">{count}</span>}
+    </button>
+  );
 
   return (
-    <div className="flex h-full flex-col gap-6">
-      <header className="flex flex-col items-center gap-2">
-        <div
-          className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[var(--accent-600)] to-[var(--accent-400)] shadow-md"
-          aria-hidden="true"
-        >
-          <img src={logo} alt="logo" className="h-10 w-auto" />
-        </div>
-        <p className="mt-1 text-sm font-semibold text-slate-100">Time-centric, easy, fast.</p>
+    <div className="flex h-full flex-col">
+      <header className="flex h-14 items-center gap-2.5 px-4">
+        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-accent to-[#5b4bd6] shadow-[inset_0_1px_0_rgb(255_255_255/0.25)]">
+          <img src={logo} alt="" className="h-4 w-auto" />
+        </span>
+        <span className="text-[15px] font-semibold tracking-tight">Lineo</span>
+        <span className="ml-auto rounded-md border border-line/10 px-1.5 py-px text-2xs text-fg-subtle">beta</span>
       </header>
 
-      <div>
-        <CreateProjectButton
-          onClick={() => setShowCreateForm((prev) => !prev)}
+      <nav className="flex flex-col gap-px px-2">
+        <Item
+          active={!workspace && route !== "digest"}
+          onClick={() => {
+            onWorkspace(undefined);
+            onBoard();
+          }}
+          icon={<Icon name="layers" size={15} />}
+          label="Board"
+          count={open()}
         />
-      </div>
+        <Item active={route === "digest"} onClick={onDigest} icon={<Icon name="list" size={15} />} label="Digest" />
+      </nav>
 
-      {showCreateForm && (
-        <div className="rounded-lg border border-slate-800/40 bg-slate-900/40 p-3 card-elev-1 transition-base">
-          <CreateProjectForm onSubmit={handleCreateProject} />
+      {(waiting > 0 || live > 0) && (
+        <div className="mx-3 mt-3 flex flex-col gap-1.5 rounded-xl border border-line/[0.07] bg-surface-2/60 p-2.5 text-xs">
+          {live > 0 && (
+            <span className="flex items-center gap-2 text-fg-muted">
+              <span className="h-1.5 w-1.5 animate-breathe rounded-full bg-st-done" />
+              {live} agent{live === 1 ? "" : "s"} working
+            </span>
+          )}
+          {waiting > 0 && (
+            <span className="flex items-center gap-2 text-st-hold">
+              <Icon name="flag" size={12} />
+              {waiting} waiting for you
+            </span>
+          )}
         </div>
       )}
 
-      <nav aria-label="Project list" className="mt-2">
-        <div className="rounded-lg border border-slate-800/30 bg-gradient-to-b from-transparent to-slate-900/20 p-3">
-          <ProjectSelector
-            projects={projects}
-            selectedProjectId={selectedProjectId}
-            onSelectProject={onSelectProject}
+      <div className="mt-5 flex items-center justify-between px-4">
+        <span className="panel-title">Workspaces</span>
+      </div>
+      <nav className="scroll-thin mt-1.5 flex flex-1 flex-col gap-px overflow-y-auto px-2 pb-3">
+        {workspaces.length === 0 && <p className="px-2 py-1 text-xs text-fg-faint">Appear when agents connect.</p>}
+        {workspaces.map((ws) => (
+          <Item
+            key={ws}
+            active={workspace === ws}
+            onClick={() => {
+              onWorkspace(ws);
+              if (route === "task") onBoard();
+            }}
+            icon={<Icon name="folder" size={15} />}
+            label={ws}
+            count={open(ws)}
           />
-        </div>
+        ))}
       </nav>
 
-      <div className="mt-auto">
-        <div className="text-xs text-slate-400">v0.1 • MVP layout</div>
-      </div>
+      <footer className="border-t border-line/[0.06] p-3">
+        <button type="button" className="btn-secondary w-full" onClick={onConnect}>
+          <Icon name="plug" size={14} />
+          Connect agents
+        </button>
+      </footer>
     </div>
   );
 };

@@ -4,6 +4,4 @@ ENV NODE_ENV=development
 
 WORKDIR /app/docs
 
-RUN npm install -g npm@latest
-
 CMD ["sh", "-c", "npm install && npm run dev"]

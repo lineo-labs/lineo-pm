@@ -1,4 +1,5 @@
 export default {
-  backend: "Backend API",
-  frontend: "Frontend API"
+  rest: "REST API",
+  mcp: "MCP Tools",
+  hooks: "Hooks & Setup"
 };

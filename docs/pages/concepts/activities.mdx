@@ -1,0 +1,39 @@
+---
+title: Activities
+---
+
+# Activities
+
+A task is an ordered list of **activities** — the steps of the work.
+
+## Who writes them
+
+- The agent, when it starts a task (`start_task` with activities) or later, when it discovers more work (`add_activities`).
+- You, from the task view: add (`N`), insert below an activity, edit, reorder by drag and drop, delete.
+
+Activities created by an agent show who added them.
+
+## Claiming
+
+Before working on an activity an agent **claims** it (`claim_activity`): the activity becomes *in progress* and belongs to that agent. Claims are exclusive — if another agent already owns the activity, the claim fails, so two subagents never work on the same step. `next_activity` returns the first activity that is still to do and unclaimed.
+
+When it's finished, the agent calls `complete_activity` with a short **result**. An activity that turns out to be unnecessary can be removed with `remove_activity` and a reason. A task can't be finished while activities are still open — the agent must complete or remove them, or close anyway with `force` and say why in the summary — so the board never shows "done" over work that wasn't done. The next agent that claims an activity receives the results of the previous ones ("handover").
+
+## Statuses
+
+| Status | Meaning |
+|---|---|
+| To do | Nobody is on it. |
+| In progress | Claimed by an agent; the elapsed time is shown next to its avatar. |
+| Blocked | The agent can't go on and left a note (`update_activity` with status `blocked`). |
+| Done | Completed, with its result. |
+
+You can change the status yourself from the status icon. Setting an activity back to *to do* releases it.
+
+## Checkpoints
+
+Flag an activity with ⚑ to make agents **stop before starting it** and wait for your approval. See [Steering](/concepts/steering#checkpoints).
+
+## What happened on an activity
+
+Click an activity to open its detail: for each agent and subagent that worked on it, in order — reasoning, what it wrote, tool calls, progress notes, status changes and the result. See [Memory & Reasoning](/concepts/memory).

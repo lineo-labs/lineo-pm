@@ -1,7 +1,6 @@
 export default {
   "system-overview": "System Overview",
+  "hooks-and-mcp": "Hooks & MCP",
   backend: "Backend",
-  frontend: "Frontend",
-  "gantt-engine": "Gantt Engine",
-  "monte-carlo-engine": "Monte Carlo Engine"
+  frontend: "Frontend"
 };

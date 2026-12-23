@@ -1,50 +1,110 @@
-export type TaskStatus = "todo" | "in_progress" | "done";
-
-export interface Project {
-  id: number;
-  name: string;
-  description?: string;
-  startDate: string;
-  endDate: string;
-}
-
-export interface ProjectUpdate {
-  id: number;
-  projectId: number;
-  taskId?: number | null;
-  text: string;
-  createdAt: string;
-}
+export type TaskStatus = "todo" | "in_progress" | "paused" | "done" | "cancelled";
+export type ActivityStatus = "todo" | "in_progress" | "blocked" | "done";
 
 export interface Task {
   id: number;
-  scenarioId: number;
   title: string;
   description?: string;
+  version: number;
   status: TaskStatus;
-  startDate: string;
-  endDate: string;
-  actualStart?: string;
-  actualEnd?: string;
-  dependencies: number[];
-  orderIndex?: number;
+  workspace?: string;
+  createdBy: "human" | "agent";
+  createdByAgentId?: number;
+  ownerAgentId?: number;
+  createdAt: Date;
+  updatedAt: Date;
+  summary?: string;
+  labels: Label[];
 }
 
-export interface Milestone {
+export interface Label {
+  key: string;
+  value: string;
+  source: "auto" | "agent" | "human";
+}
+
+/** A task as listed on the board. */
+export interface TaskCard extends Task {
+  elapsedSeconds: number;
+  workSeconds: number;
+  agentSeconds: number;
+  activitiesTotal: number;
+  activitiesDone: number;
+  currentActivity?: string;
+  waitingApproval: number;
+  agentIds: number[];
+}
+
+export interface Activity {
   id: number;
-  projectId: number;
+  taskId: number;
   title: string;
   description?: string;
-  targetDate: string;
+  status: ActivityStatus;
+  orderIndex: number;
+  assigneeAgentId?: number;
+  result?: string;
+  changedBy: "human" | "agent";
+  changedByAgentId?: number;
+  changedAtVersion: number;
+  actualStart?: Date;
+  actualEnd?: Date;
+  checkpoint: boolean;
+  approvalStatus?: "pending" | "approved" | "rejected";
+  approvalRequestedByAgentId?: number;
+  approvalRequestedAt?: Date;
+  approvalNote?: string;
 }
 
-export interface Scenario {
+export interface AgentTodo {
+  content: string;
+  status: "pending" | "in_progress" | "completed" | "cancelled";
+  activeForm?: string;
+}
+
+export interface Agent {
   id: number;
-  projectId: number;
+  key: string;
   name: string;
-  description?: string;
-  isBaseline?: boolean;
-  createdAt: string;
+  kind: string;
+  workspace?: string;
+  taskId?: number;
+  parentAgentId?: number;
+  currentActivityId?: number;
+  status: "active" | "idle" | "done";
+  createdAt: Date;
+  lastSeen: Date;
+  todos: AgentTodo[];
+  todosUpdatedAt?: Date;
 }
 
-// `ScenarioTask` removed — scenario tasks are represented by `Task` with optional `baselineId`
+export interface AgentEvent {
+  id: number;
+  taskId?: number;
+  agentId?: number;
+  activityId?: number;
+  type: string;
+  summary: string;
+  payload: Record<string, unknown>;
+  ts: Date;
+}
+
+export interface Message {
+  id: number;
+  taskId: number;
+  fromAgentId?: number;
+  toAgentId?: number;
+  activityId?: number;
+  sender: "human" | "agent";
+  body: string;
+  createdAt: Date;
+}
+
+/** Time spent on a task: totals, per agent (subagents included) and per activity, in seconds. */
+export interface TaskTiming {
+  elapsed: number;
+  work: number;
+  agent: number;
+  perAgent: Record<number, number>;
+  perActivity: Record<number, number>;
+}
