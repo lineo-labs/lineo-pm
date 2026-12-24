@@ -13,6 +13,8 @@ Lineo answers them with a shared board between you and your agents.
 - **You can't see the work.** A terminal scrolls by; a subagent's work is mostly hidden. There is no single place that says "this is the task, these are the steps, this one is in progress, by this agent".
 - **You can't steer without stopping.** If the plan should change while the agent is working, the usual options are to interrupt it or wait until it ends.
 - **Agents lose the thread.** Long sessions get compacted; subagents start with little context; nobody remembers what the previous step produced.
+- **Nobody remembers why.** Work spans many chats; the reasons — your requests, the constraints, the options dropped — stay buried in an old session, and each new agent rediscovers the project from scratch.
+- **Ideas get lost.** The research and discussions that are not work yet end with the chat.
 
 ## What Lineo does differently
 
@@ -23,13 +25,11 @@ Lineo answers them with a shared board between you and your agents.
 | **Rules are enforced, not suggested** | A paused task or a pending checkpoint blocks the agent's tools until you decide. |
 | **The reasoning is kept** | Click an activity to read what each agent and subagent thought, said and did on it. |
 | **Agents remember** | Notes, handed-over results and post-compaction recovery come from the same board. |
+| **The why is kept** | Your requests and the agents' replies are filed under each task and activity, and any agent can read them back. |
+| **Discussions become knowledge** | Conversations outside tasks are kept as brainstorms, distilled into ideas, decisions and open questions. |
+| **Work has a direction** | Threads group tasks toward a goal with a living "where we are"; every agent on one of them gets it. |
+| **The project has a manual** | Knowledge pages, written by the agent that finishes a task, handed to the next one that starts related work. |
+| **You know what it cost** | Tokens per task and activity, and how much of it is Lineo itself. |
 | **Any client** | Claude Code and opencode out of the box; any MCP client can use the board. |
 
-## How it compares
-
-- **Agent task trackers** (Taskmaster, Beads, Agent-MCP): agents track their own work, but there is no human control surface.
-- **Agent kanbans** (Vibe Kanban, Conductor): each card launches an isolated agent session and you review the result at the end; you don't steer a run while it happens.
-- **Observability dashboards** built on hooks: you see everything, but you can't act.
-- **Native client features** (plan mode, permissions): approval of the initial plan or of single actions, not of a plan that changes while agents work.
-
-Lineo sits in between: the agents' own tracker, and your remote control.
+Lineo is both: the agents' own tracker and memory, and your remote control.

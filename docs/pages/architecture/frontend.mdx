@@ -10,19 +10,26 @@ React 18, TypeScript, Vite, Tailwind CSS. No component or state library: a small
 
 ```
 frontend/src/
-├── App.tsx                    # shell, hash routing (#/ board, #/task/:id), connect modal
+├── App.tsx                    # shell, hash routing, connect modal
 ├── lib/
 │   ├── api.ts                 # REST client and DTO mapping
-│   ├── useLive.ts             # useBoardLive / useTaskLive: fetch + SSE subscription
-│   ├── format.ts              # labels, time formatting, agent tree
+│   ├── useLive.ts             # useBoardLive / useTaskLive: fetch + SSE subscription, watchdog, resync
+│   ├── format.ts              # labels, time and token formatting, agent tree
 │   └── types.ts
 ├── components/
-│   ├── Sidebar.tsx            # board, workspaces, "waiting for you", connect
-│   ├── Board/                 # columns, task cards, new task form
-│   ├── Run/                   # task view: activities, agents, feed, timeline, approvals, activity drawer
-│   └── ui/                    # Icon, Avatar, StatusIcon, Menu, Modal, Toast
+│   ├── Sidebar.tsx            # board, threads, knowledge, brainstorms, digest, workspaces, connect
+│   ├── Board/                 # columns, task cards (thread, tokens), branch and thread filters, new task form
+│   ├── Run/                   # task view: activities, agents, feed, timeline, approvals, activity drawer,
+│   │                          # sessions, tokens, thread place, brainstorm origin, pages it updated
+│   ├── Threads/               # threads list (mini lines), thread page (the line, where we are, feeds it)
+│   ├── Brainstorms/           # list, detail (summary, notes, conversation), turn into a thread
+│   ├── Knowledge/             # pages list, page view, Markdown export
+│   ├── Digest/                # what changed in a period, by thread
+│   └── ui/                    # Icon, Avatar, StatusIcon, Menu, Modal, Toast, SessionChip, TokenChip
 └── index.css                  # design tokens (CSS variables) and component classes
 ```
+
+Routes: `#/` board · `#/task/:id` · `#/threads` · `#/thread/:id` · `#/brainstorms` · `#/brainstorm/:id` · `#/knowledge` · `#/page/:id` · `#/digest`.
 
 ## Design system
 
@@ -34,7 +41,10 @@ Colors are CSS variables in `index.css` (`--canvas`, `--surface`, `--fg`, `--acc
 
 - `state` → refetch the board or the task and its activities,
 - `agents` → refetch agents,
-- `activity` → prepend the event to the feed.
+- `activity` → prepend the event to the feed,
+- `ping` → keep-alive.
+
+Only the latest reload applies its result (an older, slower response is dropped). A stream silent for 15 seconds is reopened, and the state is resynced every 15 seconds and when the tab becomes visible again, so a stuck connection never leaves stale cards. Threads, brainstorms, pages and the token breakdown of a task are polled (10–20 s).
 
 ## Keyboard shortcuts
 

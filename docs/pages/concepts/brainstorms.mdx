@@ -1,0 +1,37 @@
+---
+title: Brainstorms
+---
+
+# Brainstorms
+
+Not everything you do with an agent is work. Research, ideas, "where are we?", "how would you do X?" — plain questions don't become tasks, so the board stays clean. But ideas come out of them, and they used to end with the chat. A **brainstorm** keeps them.
+
+## Filed by itself
+
+When you write to an agent that is not on an open task, the request goes to the **session's brainstorm**:
+
+- it **continues** the current one (or one of the session touched in the last three hours) when it is on its topic — a short follow-up ("ok, do it"), words in common with its title, notes and earlier requests, or right after the agent joined it;
+- otherwise a **new** one starts.
+
+The agent's replies go with it. When the request turns into work, the task takes it and is **linked** to the brainstorm it came out of; a brainstorm that was only that request is dropped, so plain work requests leave nothing behind.
+
+## Notes, distilled by the agent
+
+What is worth keeping becomes **notes**: 💡 ideas, ✅ decisions, ❓ open questions, 🔗 references. The agent writes them with `note_ideas`, and titles the brainstorm once the topic is clear.
+
+Lineo asks the agent to **distill** the discussion while it still has it in context — when it stops after six undistilled messages, when the conversation moves to another topic, when a task comes out of it. Distilling is incremental: new notes, questions that got their answer closed, ideas overtaken marked superseded, and a 2–4 line **"where the discussion is"**. Notes are valid at once; you can edit, close or delete them.
+
+## Picking up a discussion
+
+- In a new chat, the first request that looks like an earlier discussion gets a hint: `join_brainstorm(brainstorm_id=…)`.
+- Or ask: "let's pick up the pricing discussion" — the agent finds it with `list_brainstorms(query=…)`.
+- Each brainstorm shows the session that started it and those that continued it; a click copies `claude --resume <id>`.
+
+## From discussion to work
+
+- A task can be linked to the brainstorm you name (`start_task(brainstorm_id=…)`, `link_brainstorm`, or *Link to a brainstorm* in the task header).
+- **Turn into a thread**: the ideas you pick become planned tasks, open questions and decisions move to the thread, and the brainstorm keeps feeding it. A brainstorm can feed several threads.
+
+## Cleaning up
+
+Delete a brainstorm from its page or from the list (the trash on each card). **Clean up empty** removes at once the discussions nothing came out of — untitled, without notes, tasks or threads, idle for ten minutes. Tasks always stay.

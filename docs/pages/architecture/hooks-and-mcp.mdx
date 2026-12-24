@@ -12,20 +12,29 @@ MCP tools are called **by the agent**, when it decides to. That is the right cha
 
 Hooks are called **by the client**, on every event, whether the agent wants it or not. They are how Lineo:
 
-- sees what agents do (tool calls, subagents, to-do lists, transcript),
+- sees what agents do (tool calls, subagents, to-do lists, transcript, tokens),
+- files the conversation — under the task and activity of the moment, or the session's brainstorm outside tasks,
 - pushes changes into a running agent (`additionalContext` after each tool call),
+- asks for what agents forget — distilling a discussion, keeping a thread or a page current,
 - enforces holds (`PreToolUse` deny, `Stop` block).
 
 ## Hook flow
 
 ```
+human writes      ──► UserPromptSubmit ──► on a task: filed under it · outside: the session's brainstorm
+                                         (continued if on topic, a new one otherwise)
+                                       ──► a new discussion like an earlier one? → [LINEO] join_brainstorm hint
+                                       ──► topic changed? → ask to distill the discussion left behind
 agent calls a tool ──► PreToolUse  ──► hold? ── yes ──► deny with the reason (wait_for_human)
                                          └─ no ──► tool runs
-                   ──► PostToolUse ──► log tool call, to-do list, transcript
+                   ──► PostToolUse ──► log tool call, to-do list, transcript, tokens
                                     ──► changes or messages? ── yes ──► additionalContext: [LINEO] notice
 agent ends turn   ──► Stop        ──► stopped task → let go · paused/checkpoint → block
                                     ──► open work or unread messages → block once
+                                    ──► long undistilled discussion → ask once to distill it
 ```
+
+What a hook answer puts into the agent's context, and every MCP tool's arguments and result, is measured as **Lineo's share** of the tokens (estimated from the text, about four characters a token).
 
 ## Identity and workspace
 
@@ -37,12 +46,12 @@ agent ends turn   ──► Stop        ──► stopped task → let go · pau
 `integrations/claude-code/scripts/lineo-hook.mjs` (Node, no dependencies):
 
 1. reads the hook JSON from stdin;
-2. adds `workspace` (git root) and, on `PostToolUse` / `Stop` / `SubagentStop` / `UserPromptSubmit`, the new `thinking` and `text` blocks from the transcript, read incrementally with the offset kept in the temp directory (a subagent's transcript is read at `SubagentStop`);
+2. adds `workspace` (git root), `branch` and, on `PostToolUse` / `Stop` / `SubagentStop` / `UserPromptSubmit`, what is new in the transcript, read incrementally with the offset kept in the temp directory (a subagent's transcript is read at `SubagentStop`): the `thinking` and `text` blocks with their time and message id, and the `usage` (tokens) of each reply;
 3. POSTs to `/api/agent-hooks/claude/<event>` and prints the answer;
 4. on any error prints nothing and exits 0.
 
 ## MCP server
 
-Mounted on `/mcp` (stateless Streamable HTTP, official `mcp` Python SDK). Tools are thin wrappers over the plan service; each answer ends with the agent's pending `[LINEO]` notice and hold, if any. `wait_for_human` is async and waits up to four minutes per call. Host validation (DNS rebinding protection) accepts `MCP_ALLOWED_HOSTS`; `LINEO_TOKEN` is enforced by an ASGI guard.
+Mounted on `/mcp` (stateless Streamable HTTP, official `mcp` Python SDK). Tools are thin wrappers over the services; each answer ends with the agent's pending `[LINEO]` notice and hold, if any. Answers carry context the agent should not have to ask for: starting or joining a task brings its thread (goal, where we are, the other stops) and the essentials of the related knowledge pages; finishing one asks to update the thread's summary and the pages it changed. Every tool is registered through `lineo_tool`, which measures its traffic. `wait_for_human` is async and waits up to four minutes per call. Host validation (DNS rebinding protection) accepts `MCP_ALLOWED_HOSTS`; `LINEO_TOKEN` is enforced by an ASGI guard.
 
 See the [MCP tools](/api-reference/mcp) and [hooks](/api-reference/hooks) reference.

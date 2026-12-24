@@ -36,6 +36,7 @@ The plugin mirrors the Claude Code hooks:
 | `tool.execute.before` | blocks non-Lineo tools while the human holds the agent |
 | `tool.execute.after` | logs the tool call and appends the `[LINEO]` notice to the tool output |
 | `message.part.updated` | forwards completed reasoning and text |
+| `message.updated` | sends the tokens of each finished reply |
 | `session.idle` | asks Lineo whether the agent may stop; if not, prompts it with the reason |
 
 > The opencode plugin API changes between releases; if an event stops working, check `integrations/opencode/lineo.js`.
