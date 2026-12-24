@@ -4,11 +4,17 @@ import type {
   Agent,
   AgentEvent,
   Brainstorm,
+  KnowledgePage,
   Message,
+  PageDetail,
   NoteKind,
   Task,
   TaskCard,
   TaskTiming,
+  Thread,
+  ThreadDetail,
+  ThreadNote,
+  ThreadStatus,
   WorkSession,
 } from "./types";
 
@@ -54,6 +60,8 @@ export const toTask = (d: any): Task => ({
   updatedAt: utc(d.updated_at)!,
   summary: opt(d.summary),
   brainstormId: opt(d.brainstorm_id),
+  threadId: opt(d.thread_id),
+  threadOrder: d.thread_order ?? 0,
   labels: d.labels ?? [],
 });
 
@@ -67,6 +75,7 @@ const toCard = (d: any): TaskCard => ({
   elapsedSeconds: d.elapsed_seconds ?? 0,
   workSeconds: d.work_seconds ?? 0,
   agentSeconds: d.agent_seconds ?? 0,
+  threadTitle: opt(d.thread_title),
 });
 
 export const toActivity = (d: any): Activity => ({
@@ -159,7 +168,13 @@ export const fetchTaskTiming = async (id: number): Promise<TaskTiming> => {
 };
 export const updateTask = async (
   id: number,
-  changes: { title?: string; description?: string | null; workspace?: string | null; brainstorm_id?: number | null },
+  changes: {
+    title?: string;
+    description?: string | null;
+    workspace?: string | null;
+    brainstorm_id?: number | null;
+    thread_id?: number | null;
+  },
 ) =>
   toTask(await request(`/tasks/${id}`, { method: "PUT", body: JSON.stringify(changes) }));
 export const deleteTask = (id: number) => request<void>(`/tasks/${id}`, { method: "DELETE" });
@@ -270,6 +285,9 @@ const toBrainstorm = (d: any): Brainstorm => ({
   createdAt: utc(d.created_at)!,
   updatedAt: utc(d.updated_at)!,
   messages: d.messages ?? 0,
+  summary: opt(d.summary),
+  distilledAt: utc(d.distilled_at),
+  undistilled: d.undistilled ?? 0,
   notes: (d.notes ?? []).map((n: any) => ({
     id: n.id,
     brainstormId: n.brainstorm_id,
@@ -277,6 +295,8 @@ const toBrainstorm = (d: any): Brainstorm => ({
     text: n.text,
     agentId: opt(n.agent_id),
     createdAt: utc(n.created_at)!,
+    resolved: Boolean(n.resolved),
+    superseded: Boolean(n.superseded),
   })),
   tasks: d.tasks ?? [],
   sessions: (d.sessions ?? []).map(toSession),
@@ -300,11 +320,144 @@ export const fetchBrainstorms = async (options: { workspace?: string; q?: string
   return (await request<unknown[]>(`/brainstorms${query ? `?${query}` : ""}`)).map(toBrainstorm);
 };
 export const fetchBrainstorm = async (id: number) => toBrainstorm(await request(`/brainstorms/${id}`));
-export const updateBrainstorm = async (id: number, changes: { title?: string | null; status?: Brainstorm["status"] }) =>
+export const updateBrainstorm = async (
+  id: number,
+  changes: { title?: string | null; status?: Brainstorm["status"]; summary?: string | null },
+) =>
   toBrainstorm(await request(`/brainstorms/${id}`, { method: "PATCH", body: JSON.stringify(changes) }));
 export const deleteBrainstorm = (id: number) => request<void>(`/brainstorms/${id}`, { method: "DELETE" });
 export const addBrainstormNote = (id: number, kind: NoteKind, text: string) =>
   post(`/brainstorms/${id}/notes`, { kind, text });
+export const updateBrainstormNote = (id: number, noteId: number, changes: { text?: string; resolved?: boolean; superseded?: boolean }) =>
+  request(`/brainstorms/${id}/notes/${noteId}`, { method: "PATCH", body: JSON.stringify(changes) });
+export const deleteBrainstormNote = (id: number, noteId: number) =>
+  request<void>(`/brainstorms/${id}/notes/${noteId}`, { method: "DELETE" });
 export const fetchBrainstormConversation = async (id: number, thinking = false) =>
   (await request<unknown[]>(`/brainstorms/${id}/conversation${thinking ? "?thinking=true" : ""}`)).map(toEvent);
+
+// Threads
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const toThread = (d: any): Thread => ({
+  id: d.id,
+  title: d.title,
+  goal: opt(d.goal),
+  status: d.status,
+  workspace: opt(d.workspace),
+  summary: opt(d.summary),
+  summaryUpdatedAt: utc(d.summary_updated_at),
+  summaryByAgentId: opt(d.summary_by_agent_id),
+  createdByAgentId: opt(d.created_by_agent_id),
+  createdAt: utc(d.created_at)!,
+  updatedAt: utc(d.updated_at)!,
+  stops: d.stops ?? [],
+  brainstorms: d.brainstorms ?? 0,
+  openQuestions: d.open_questions ?? 0,
+});
+const toThreadNote = (n: any): ThreadNote => ({
+  id: n.id,
+  threadId: n.thread_id,
+  kind: n.kind,
+  text: n.text,
+  resolved: Boolean(n.resolved),
+  agentId: opt(n.agent_id),
+  createdAt: utc(n.created_at)!,
+});
+const toThreadDetail = (d: any): ThreadDetail => ({
+  ...toThread(d),
+  tasks: (d.tasks ?? []).map(toCard),
+  notes: (d.notes ?? []).map(toThreadNote),
+  fedBy: (d.fed_by ?? []).map((b: any) => ({ id: b.id, title: opt(b.title), notes: b.notes ?? 0, tasks: b.tasks ?? 0 })),
+  fedNotes: (d.fed_notes ?? []).map((n: any) => ({ id: n.id, brainstormId: n.brainstorm_id, kind: n.kind, text: n.text })),
+});
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+export const fetchThreads = async (options: { workspace?: string; status?: string; q?: string } = {}) => {
+  const params = new URLSearchParams();
+  if (options.workspace) params.set("workspace", options.workspace);
+  if (options.status) params.set("status", options.status);
+  if (options.q) params.set("q", options.q);
+  const query = params.toString();
+  return (await request<unknown[]>(`/threads${query ? `?${query}` : ""}`)).map(toThread);
+};
+export const fetchThread = async (id: number) => toThreadDetail(await request(`/threads/${id}`));
+export const createThread = async (payload: { title: string; goal?: string; workspace?: string; task_ids?: number[] }) =>
+  toThreadDetail(await post("/threads", payload));
+export const updateThread = async (
+  id: number,
+  changes: { title?: string; goal?: string | null; status?: ThreadStatus; summary?: string | null },
+) => toThreadDetail(await request(`/threads/${id}`, { method: "PATCH", body: JSON.stringify(changes) }));
+export const deleteThread = (id: number) => request<void>(`/threads/${id}`, { method: "DELETE" });
+export const addThreadTask = async (id: number, taskId: number) =>
+  toThreadDetail(await post(`/threads/${id}/tasks`, { task_id: taskId }));
+export const planThreadTask = async (id: number, title: string) =>
+  toThreadDetail(await post(`/threads/${id}/tasks`, { title }));
+export const removeThreadTask = async (id: number, taskId: number) =>
+  toThreadDetail(await request(`/threads/${id}/tasks/${taskId}`, { method: "DELETE" }));
+export const reorderThread = async (id: number, orderedTaskIds: number[]) =>
+  toThreadDetail(await post(`/threads/${id}/reorder`, { ordered_task_ids: orderedTaskIds }));
+export const linkThreadBrainstorm = async (id: number, brainstormId: number) =>
+  toThreadDetail(await post(`/threads/${id}/brainstorms/${brainstormId}`));
+export const unlinkThreadBrainstorm = async (id: number, brainstormId: number) =>
+  toThreadDetail(await request(`/threads/${id}/brainstorms/${brainstormId}`, { method: "DELETE" }));
+export const addThreadNote = async (id: number, kind: ThreadNote["kind"], text: string) =>
+  toThreadNote(await post(`/threads/${id}/notes`, { kind, text }));
+export const updateThreadNote = async (id: number, noteId: number, changes: { text?: string; resolved?: boolean }) =>
+  toThreadNote(await request(`/threads/${id}/notes/${noteId}`, { method: "PATCH", body: JSON.stringify(changes) }));
+export const deleteThreadNote = (id: number, noteId: number) =>
+  request<void>(`/threads/${id}/notes/${noteId}`, { method: "DELETE" });
+export const threadFromBrainstorm = async (brainstormId: number, payload: { title?: string; goal?: string; idea_ids: number[] }) =>
+  toThreadDetail(await post(`/brainstorms/${brainstormId}/thread`, payload));
+export const fetchBrainstormThreads = async (brainstormId: number) =>
+  (await request<unknown[]>(`/brainstorms/${brainstormId}/threads`)).map(toThread);
+
+// Knowledge pages
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const toPage = (d: any): KnowledgePage => ({
+  id: d.id,
+  title: d.title,
+  workspace: opt(d.workspace),
+  what: opt(d.what),
+  how: opt(d.how),
+  createdAt: utc(d.created_at)!,
+  updatedAt: utc(d.updated_at)!,
+  updatedByAgentId: opt(d.updated_by_agent_id),
+  updatedByTaskId: opt(d.updated_by_task_id),
+  items: d.items ?? 0,
+  tasks: d.tasks ?? 0,
+});
+const toPageDetail = (d: any): PageDetail => ({
+  ...toPage(d),
+  itemList: (d.item_list ?? []).map((i: any) => ({
+    id: i.id,
+    kind: i.kind,
+    text: i.text,
+    resolved: Boolean(i.resolved),
+    taskId: opt(i.task_id),
+    brainstormId: opt(i.brainstorm_id),
+    createdAt: utc(i.created_at)!,
+  })),
+  revisions: (d.revisions ?? []).map((r: any) => ({
+    id: r.id,
+    taskId: opt(r.task_id),
+    agentId: opt(r.agent_id),
+    change: r.change,
+    createdAt: utc(r.created_at)!,
+  })),
+  taskList: d.task_list ?? [],
+});
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+export const fetchPages = async (options: { workspace?: string; q?: string } = {}) => {
+  const params = new URLSearchParams();
+  if (options.workspace) params.set("workspace", options.workspace);
+  if (options.q) params.set("q", options.q);
+  const query = params.toString();
+  return (await request<unknown[]>(`/knowledge${query ? `?${query}` : ""}`)).map(toPage);
+};
+export const fetchPage = async (id: number) => toPageDetail(await request(`/knowledge/${id}`));
+export const deletePage = (id: number) => request<void>(`/knowledge/${id}`, { method: "DELETE" });
+export const fetchTaskPages = async (taskId: number) => (await request<unknown[]>(`/tasks/${taskId}/pages`)).map(toPage);
+export const pageMarkdownUrl = (id: number) => `${API_BASE}/knowledge/${id}/markdown`;
+export const exportPagesUrl = (workspace?: string) =>
+  `${API_BASE}/knowledge/export.md${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ""}`;
 

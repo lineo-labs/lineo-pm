@@ -100,7 +100,7 @@ async def test_resume_an_earlier_brainstorm_and_human_edits(client):
     assert [e["payload"]["prompt"] for e in talk] == ["Let's think about pricing", "back to pricing: what about teams?"]
     note = client.post(f"/api/brainstorms/{first}/notes", json={"kind": "decision", "text": "per-seat for teams"})
     assert note.status_code == 201
-    assert "✅ decisions:\n- per-seat for teams" in client.get(f"/api/brainstorms/{first}/conversation.md").text
+    assert "✅ decisions:\n- [#2] per-seat for teams" in client.get(f"/api/brainstorms/{first}/conversation.md").text
     assert client.patch(f"/api/brainstorms/{first}", json={"title": "Pricing model"}).json()["title"] == "Pricing model"
     assert client.delete(f"/api/brainstorms/{second}").status_code == 204
     assert client.get(f"/api/brainstorms/{second}").status_code == 404
@@ -227,3 +227,27 @@ async def test_the_agent_links_a_task_to_the_brainstorm_the_human_names(client):
                                                                                  task_id=task_id)
     events = client.get(f"/api/tasks/{task_id}/events").json()
     assert any(e["summary"] == f"claude linked the task to brainstorm #{pricing} 'Pricing'" for e in events)
+
+
+async def test_a_new_title_starts_a_new_brainstorm_instead_of_renaming(client):
+    hook(client, "SessionStart", source="startup")
+    ask(client, "Lineo as a second brain: knowledge pages")
+    async with Client(mcp) as session:
+        async def call(tool, **args):
+            return text(await session.call_tool(tool, {"agent_key": "sess", **args}))
+
+        first = int((await call("note_ideas", title="Lineo as a second brain", notes=[{"text": "knowledge pages"}]))
+                    .split("BRAINSTORM #")[1].split()[0])
+        ask(client, "ok")  # a follow-up: same brainstorm
+        reply(client, "Sure.")
+        ask(client, "now threads: how do you picture them as knowledge pages containers?")
+        reply(client, "A thread is a line of work.")
+        second = await call("note_ideas", title="Threads", notes=[{"text": "a line of work toward a goal"}])
+        second_id = int(second.split("BRAINSTORM #")[1].split()[0])
+        assert second_id != first and "Threads" in second
+
+    kept = client.get(f"/api/brainstorms/{first}").json()
+    assert kept["title"] == "Lineo as a second brain" and [n["text"] for n in kept["notes"]] == ["knowledge pages"]
+    moved = [e["payload"].get("prompt") or e["payload"].get("text")
+             for e in client.get(f"/api/brainstorms/{second_id}/conversation").json()]
+    assert moved == ["now threads: how do you picture them as knowledge pages containers?", "A thread is a line of work."]

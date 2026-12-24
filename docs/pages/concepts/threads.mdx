@@ -1,0 +1,44 @@
+---
+title: Threads
+---
+
+# Threads
+
+A **thread** is a line of work toward a goal — "make Lineo a memory", "OpenCode V2 integration" — that spans several tasks, sessions and brainstorms. Like a metro line: the tasks are its stops, the brainstorms feed into it.
+
+```
+⟿ Lineo as a memory                     goal: a new agent finds the why behind any past work
+  ●  #115 list_tasks filters                ✓ done
+  ●  #118 Conversation per task             ✓ done
+  ◉  #128 Knowledge pages                   in progress
+  ○  Wiki export                            planned
+  ⤷ fed by: brainstorm "Lineo as a second brain"
+```
+
+## What a thread holds
+
+- **Title and goal** — what "finished" means.
+- **Status** — active, paused, done or dropped.
+- **The line** — its tasks in order: done, in progress, and **planned** (plain tasks still to do). A task is on one thread at most.
+- **Where we are** — a living summary: what the line has done and decided, what is missing. The agent that finishes one of its tasks brings it up to date; you can edit it.
+- **Open questions and decisions** — its own, plus those of the brainstorms that feed it.
+- **Brainstorms that feed it** — a brainstorm can feed several threads.
+
+## Why: no task is an island
+
+An agent working on a task of a thread gets the thread with it — when it starts the task, joins it from another session, calls `get_task`, or after a context compaction: the goal, where we are, the other stops with what they produced, the open questions and decisions. When it finishes, `finish_task` reminds it to update the thread's summary (`update_thread`).
+
+## How tasks get on a thread
+
+- **You**: on the thread page, *Add a planned task…* or *Add an existing task*; in a task, *Add to a thread* (or *New thread with this task*). Reorder the line or take a task off it — it stays on the board.
+- **The agent**: `start_task(thread_id=…)`, `set_thread(thread_id=…)`, `plan_tasks(…)`. When new work looks part of an active thread (its title, goal and task titles), `start_task` says so and the agent decides.
+- **From a brainstorm**: *Turn into a thread* — the ideas you pick become planned tasks, its open questions and decisions move to the thread, the tasks that already came out of it join the line.
+
+Both you and agents can open threads (`start_thread`): agents do it when you ask, or when work clearly grows beyond one task.
+
+## In the UI
+
+- **Threads** in the sidebar: every thread with its line drawn as stops, its progress, brainstorms and open questions.
+- **The thread page**: goal and *Where we are* (editable), the line (current agent and activity on the stop in progress), *Feeds it*, open questions (mark them answered) and decisions.
+- **Board**: a thread chip on each card (click to show only that thread's tasks) and a thread filter.
+- **Task header**: *Stop 3 of 8 on "Lineo as a memory"* with × to take it off.

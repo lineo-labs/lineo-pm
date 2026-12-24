@@ -33,6 +33,8 @@ class Task(Base):
         summary (str | None): Outcome reported when the task is finished.
         edited_at_version (int): Version of the last edit of title/description/status.
         brainstorm_id (int | None): Brainstorm the work came out of.
+        thread_id (int | None): Thread (line of work) the task is a stop of.
+        thread_order (int): Position on the thread's line.
     """
     __tablename__ = "tasks"
 
@@ -50,3 +52,5 @@ class Task(Base):
     summary = Column(Text, nullable=True)
     edited_at_version = Column(Integer, nullable=False, default=0, server_default="0")
     brainstorm_id = Column(Integer, ForeignKey("brainstorms.id", ondelete="SET NULL"), nullable=True)
+    thread_id = Column(Integer, ForeignKey("threads.id", ondelete="SET NULL"), index=True, nullable=True)
+    thread_order = Column(Integer, nullable=False, default=0, server_default="0")

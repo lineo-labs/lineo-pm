@@ -41,6 +41,14 @@ Questions, research and taking stock are not work, so they don't become tasks �
 - **Ideas become work.** When a request turns into a task ("ok, build it"), the task takes that request and is linked to the brainstorm it came out of; the brainstorm lists the work it produced. A request continues the session's brainstorm only when it is a short follow-up or on its topic (words in common with its title, notes and earlier requests) — otherwise it starts a new one, and a brainstorm that was only that request is dropped, so plain work requests leave nothing behind. You choose too: tell the agent which brainstorm a task comes out of (`start_task(brainstorm_id=…)`, `link_brainstorm`), or use **Link to a brainstorm** / **×** in the task header.
 - **Pick it up later, from any chat.** When the first request of a new discussion looks like an earlier one — by its title or its notes — the hook points the agent to it with a `[LINEO]` notice (`join_brainstorm(brainstorm_id=…)`); the agent joins it if it is the same topic. You can also just ask: `list_brainstorms(query=…)` finds an earlier discussion, `join_brainstorm` continues it — the conversation from then on is added to it. `get_brainstorm(conversation=True)` brings back the requests and replies.
 
+**Distilled by the agent, as it goes.** Notes only help if someone writes them, so Lineo asks the session's agent to distill the discussion — while it still has it in context:
+
+- when it **stops** after a stretch of discussion nobody distilled (6 requests and replies; asked once, never twice in a row);
+- when the conversation **moves to another topic** (the discussion left behind);
+- when a **task comes out of it** (the decisions that led to the task, before starting).
+
+Distilling is incremental — only the messages since the last time: new ideas, decisions, open questions and references; questions that got their answer are closed (`resolve`), ideas overtaken by a decision are marked superseded (`supersede`); and a 2–4 line **"where the discussion is"**. Notes are valid at once; you can edit, close or delete any of them in the UI, which shows when the discussion was last distilled and how many messages came since. You can also just ask the agent to "take stock".
+
 **Which sessions.** A task or a brainstorm can be picked up by several sessions: both show the session that started it and the ones that continued it. In the UI a click copies `claude --resume <id>` to reopen that chat; agents see them in `get_task` and `get_brainstorm`.
 
 Untitled brainstorms without notes are provisional and stay out of the lists. Rename, archive or delete them, and add your own notes, through `/api/brainstorms`.

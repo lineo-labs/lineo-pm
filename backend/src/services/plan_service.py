@@ -669,7 +669,7 @@ il lo la gli le un una uno di da del della dei delle degli dello al alla ai alle
 sui con su per tra fra che chi cui non ma se come cosa questo questa questi queste quello quella sono sei siamo
 hai ha ho abbiamo essere fare fatto anche poi più già ancora molto tutto tutti tutta ogni dove quando perché
 perche quindi allora così ok vorrei voglio fai fammi puoi riesci dimmi parliamo riprendiamo discorso
-si mi ti ci vi ne pare""".split())
+si mi ti ci vi ne pare ora adesso facciamo""".split())
 
 
 def _keywords(text: str | None) -> set[str]:

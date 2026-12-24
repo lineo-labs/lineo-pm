@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from src.db.database import SessionLocal
 from src.db.models import Agent
 from src.security import token_ok
-from src.services import brainstorm_service, plan_service
+from src.services import brainstorm_service, knowledge_service, plan_service, thread_service
 from src.setup import setup
 
 INSTRUCTIONS = """Lineo is the board where a human watches and steers you and your subagents.
@@ -37,7 +37,7 @@ The human can edit activities, pause or stop the task, or message you at any tim
 answer contains a [LINEO] notice, follow it. Activities marked CHECKPOINT need the human's
 approval; when held, call wait_for_human and do nothing else until it says you can continue.
 Pass your agent_key to every tool; if you don't have one, call register_agent first.
-Lineo is also your memory: log_progress while you work, my_status to recall where you are,\nget_conversation to read the requests and replies behind any task. Conversation outside tasks\n(research, ideas) is a BRAINSTORM: note_ideas keeps what comes out of it, list_brainstorms finds it again."""
+Lineo is also your memory: log_progress while you work, my_status to recall where you are,\nget_conversation to read the requests and replies behind any task. Conversation outside tasks\n(research, ideas) is a BRAINSTORM: note_ideas keeps what comes out of it, list_brainstorms finds it again.\nA THREAD is a line of work over several tasks toward a goal: when your task is on one you get its goal,\nsummary and other tasks; when you finish, bring its summary up to date (update_thread).\nKNOWLEDGE PAGES hold what the project knows by topic: you get the related ones when you start a task;\nwhen you finish one, update the pages it changed (update_page)."""
 
 mcp = MCPServer("lineo", instructions=INSTRUCTIONS)
 
@@ -147,11 +147,12 @@ def list_tasks(
 @mcp.tool()
 def start_task(agent_key: str, title: str, description: str | None = None,
                activities: list[NewActivity] | None = None, claim_first: bool = True, force: bool = False,
-               brainstorm_id: int | None = None) -> str:
+               brainstorm_id: int | None = None, thread_id: int | None = None) -> str:
     """Put new work on the board: create a task (you own it) with its first activities.
 
     `brainstorm_id` says which brainstorm the work comes out of, when the human names one (otherwise
     the task is linked automatically to the discussion its request belonged to, if any).
+    `thread_id` puts it on a thread (a line of work); you then get the thread's goal and other tasks.
 
     By default the first activity is claimed for you, so you can start right away.
     If an open task of your workspace looks like the same work, nothing is created and
@@ -162,6 +163,8 @@ def start_task(agent_key: str, title: str, description: str | None = None,
         agent = plan_service.require_agent(db, agent_key)
         if brainstorm_id is not None:
             brainstorm_service.get(db, brainstorm_id)  # fail before creating anything
+        if thread_id is not None:
+            thread_service.get(db, thread_id)
         if not force:
             similar = plan_service.similar_tasks(db, title, agent.workspace, include_done=True,
                                                    description=description, branch=agent.branch)
@@ -176,7 +179,14 @@ def start_task(agent_key: str, title: str, description: str | None = None,
                                         activities=[a.model_dump() for a in activities or []])
         if brainstorm_id is not None:
             brainstorm_service.link_task(db, task, brainstorm_id, agent)
+        if thread_id is not None:
+            thread_service.add_task(db, thread_service.get(db, thread_id), task, agent)
         text = "Task started.\n" + plan_service.render_task(db, task)
+        extra = [thread_service.context_for(db, task) or thread_service.suggestion(db, task),
+                 knowledge_service.context_for(db, task),
+                 brainstorm_service.task_hint(db, plan_service.get_task(db, task.id))]
+        if any(extra):
+            text += "\n\n" + "\n\n".join(e for e in extra if e)
         first = plan_service.next_activity(db, task.id) if claim_first else None
         if first is None:
             return text + "\n\nClaim an activity with claim_activity before working on it."
@@ -205,6 +215,9 @@ def join_task(agent_key: str, task_id: int) -> str:
         task = plan_service.join_task(db, agent, task_id)
         db.refresh(agent)
         text = "Joined.\n" + plan_service.render_task(db, task)
+        for extra in (thread_service.context_for(db, task), knowledge_service.context_for(db, task)):
+            if extra:
+                text += "\n\n" + extra
         resume = plan_service.render_resume(db, agent, task)
         return f"{text}\n\n{resume}" if resume else text
 
@@ -228,6 +241,9 @@ def get_task(agent_key: str, task_id: int | None = None) -> str:
         sessions = plan_service.task_sessions(db, task)
         if len(sessions) > 1 or (sessions and sessions[0]["session"] != plan_service.root_session(db, agent)):
             text += "\n" + plan_service.render_sessions(sessions)
+        thread = thread_service.context_for(db, task)
+        if thread:
+            text += "\n\n" + thread
         return _with_notice(db, agent, text)
 
     return _run(op)
@@ -254,7 +270,8 @@ def finish_task(agent_key: str, summary: str, force: bool = False) -> str:
                     "(remove_activity), or call finish_task again with force=True and explain in the summary "
                     "why they stay open.")
         task = plan_service.finish_task(db, agent, summary, force=force)
-        return f"Task #{task.id} '{task.title}' finished."
+        reminders = [thread_service.finish_reminder(db, task), knowledge_service.finish_reminder(db, task)]
+        return f"Task #{task.id} '{task.title}' finished." + "".join(f"\n\n{r}" for r in reminders if r)
 
     return _run(op)
 
@@ -405,14 +422,21 @@ class NewNote(BaseModel):
 
 
 @mcp.tool()
-def note_ideas(agent_key: str, notes: list[NewNote] | None = None, title: str | None = None) -> str:
-    """While you explore a topic with the human outside a task (research, ideas, taking stock), note what
-    is worth keeping: ideas, decisions, open questions, references (links, papers, files). `title` names
-    the brainstorm once its topic is clear. The conversation itself is filed automatically."""
+def note_ideas(agent_key: str, notes: list[NewNote] | None = None, title: str | None = None,
+               summary: str | None = None, resolve: list[int] | None = None, supersede: list[int] | None = None,
+               brainstorm_id: int | None = None) -> str:
+    """Keep and DISTILL what comes out of a discussion outside tasks (research, ideas, taking stock):
+    `notes` adds ideas, decisions, open questions, references (links, papers, files); `resolve` closes
+    questions that got their answer (note ids), `supersede` marks ideas overtaken by a decision; `summary`
+    says where the discussion is (2-4 lines). Notes are valid at once. Your session's current brainstorm
+    by default, or `brainstorm_id` (e.g. when Lineo asks you to distill one). `title` names it once the
+    topic is clear; a different title than the current one means a new topic and starts a new brainstorm
+    (with the latest request). The conversation itself is filed automatically."""
 
     def op(db: Session) -> str:
         agent = plan_service.require_agent(db, agent_key)
-        brainstorm = brainstorm_service.note_for_agent(db, agent, [n.model_dump() for n in notes or []], title)
+        brainstorm = brainstorm_service.note_for_agent(db, agent, [n.model_dump() for n in notes or []], title,
+                                                       summary, resolve, supersede, brainstorm_id)
         return _with_notice(db, agent, "Noted.\n" + brainstorm_service.render(db, brainstorm))
 
     return _run(op)
@@ -448,6 +472,190 @@ def get_brainstorm(agent_key: str, brainstorm_id: int | None = None, conversatio
             raise plan_service.PlanError("No current brainstorm: pass brainstorm_id (see list_brainstorms)")
         db.commit()
         return brainstorm_service.render(db, brainstorm, conversation, thinking)
+
+    return _run(op)
+
+
+class NewThreadNote(BaseModel):
+    kind: str = Field("question", description="question or decision")
+    text: str = Field(..., min_length=1)
+
+
+@mcp.tool()
+def start_thread(agent_key: str, title: str, goal: str | None = None, task_ids: list[int] | None = None,
+                 brainstorm_id: int | None = None, planned: list[NewActivity] | None = None) -> str:
+    """Open a THREAD: a line of work toward a goal that spans several tasks (e.g. "make Lineo a memory").
+    `task_ids` puts existing tasks on it, `planned` adds tasks still to do, `brainstorm_id` a discussion
+    that feeds it. Open one when the human asks, or when work clearly grows beyond one task."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        thread = thread_service.create(db, title, goal, agent=agent, task_ids=task_ids, brainstorm_id=brainstorm_id)
+        if planned:
+            thread_service.plan(db, thread, [p.model_dump() for p in planned], agent)
+        return _with_notice(db, agent, "Thread started.\n" + thread_service.render(db, thread))
+
+    return _run(op)
+
+
+@mcp.tool()
+def list_threads(agent_key: str, query: str | None = None, status: str = "active,paused",
+                 workspace: str | None = None) -> str:
+    """Threads (lines of work) of your workspace with their progress; `query` finds the ones about a topic,
+    status 'all' or a comma list (active, paused, done, dropped), workspace '*' for all."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        where = None if workspace == "*" else (workspace or agent.workspace)
+        statuses = None if status == "all" else tuple(s.strip() for s in status.split(",") if s.strip())
+        db.commit()
+        return thread_service.render_list(db, thread_service.listing(db, where, statuses, query))
+
+    return _run(op)
+
+
+@mcp.tool()
+def get_thread(agent_key: str, thread_id: int | None = None) -> str:
+    """A thread: goal, where we are, its tasks (done, in progress, planned), open questions, decisions,
+    the brainstorms that feed it. Defaults to the thread of your task."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        task = plan_service.get_task(db, agent.task_id) if agent.task_id else None
+        target = thread_id or (task.thread_id if task else None)
+        if target is None:
+            raise plan_service.PlanError("Your task is not on a thread: pass thread_id (see list_threads)")
+        db.commit()
+        return _with_notice(db, agent, thread_service.render(db, thread_service.get(db, target),
+                                                            task.id if task else None))
+
+    return _run(op)
+
+
+@mcp.tool()
+def update_thread(agent_key: str, thread_id: int | None = None, summary: str | None = None,
+                  goal: str | None = None, status: str | None = None, title: str | None = None,
+                  notes: list[NewThreadNote] | None = None) -> str:
+    """Keep a thread current (the one of your task by default): `summary` is "where we are" — what the line
+    has done and decided, what is missing; write it when you finish one of its tasks. `notes` adds open
+    questions or decisions; `status`: active, paused, done, dropped."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        task = plan_service.get_task(db, agent.task_id) if agent.task_id else None
+        target = thread_id or (task.thread_id if task else None)
+        if target is None:
+            raise plan_service.PlanError("Your task is not on a thread: pass thread_id")
+        thread = thread_service.get(db, target)
+        fields = {k: v for k, v in (("summary", summary), ("goal", goal), ("status", status), ("title", title))
+                  if v is not None}
+        for note in notes or []:
+            thread_service.add_note(db, thread, note.kind, note.text, agent, commit=False)
+        thread = thread_service.update(db, thread, fields, agent)
+        return _with_notice(db, agent, "Updated.\n" + thread_service.render(db, thread, task.id if task else None))
+
+    return _run(op)
+
+
+@mcp.tool()
+def set_thread(agent_key: str, thread_id: int | None, task_id: int | None = None) -> str:
+    """Put a task (yours by default) on a thread — you get the thread's context; thread_id=None takes it off."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        target = task_id or agent.task_id
+        if target is None:
+            raise plan_service.PlanError("You are not on a task: pass task_id")
+        task = thread_service.set_thread(db, plan_service.get_task(db, target), thread_id, agent)
+        if task.thread_id is None:
+            return _with_notice(db, agent, f"Task #{task.id} '{task.title}' is off any thread.")
+        return _with_notice(db, agent, thread_service.context_for(db, task))
+
+    return _run(op)
+
+
+@mcp.tool()
+def plan_tasks(agent_key: str, tasks: list[NewActivity], thread_id: int | None = None) -> str:
+    """Add planned tasks (still to do, nobody on them yet) at the end of a thread's line (your task's by default)."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        current = plan_service.get_task(db, agent.task_id) if agent.task_id else None
+        target = thread_id or (current.thread_id if current else None)
+        if target is None:
+            raise plan_service.PlanError("Pass thread_id (your task is not on a thread)")
+        thread = thread_service.get(db, target)
+        thread_service.plan(db, thread, [t.model_dump() for t in tasks], agent)
+        return _with_notice(db, agent, "Planned.\n" + thread_service.render(db, thread, current.id if current else None))
+
+    return _run(op)
+
+
+class NewPageItem(BaseModel):
+    kind: str = Field(..., description="decision (with its why), pitfall, code (where it lives) or question")
+    text: str = Field(..., min_length=1)
+
+
+@mcp.tool()
+def search_pages(agent_key: str, query: str | None = None, workspace: str | None = None) -> str:
+    """KNOWLEDGE PAGES: what the project knows, by topic (a component, a concept, a choice). Find the
+    ones about `query` (all pages without it); workspace '*' for all."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        where = None if workspace == "*" else (workspace or agent.workspace)
+        db.commit()
+        return knowledge_service.render_list(db, knowledge_service.listing(db, where, query))
+
+    return _run(op)
+
+
+@mcp.tool()
+def get_page(agent_key: str, page_id: int) -> str:
+    """A knowledge page: what it is, how it works, decisions with their why, pitfalls, where it lives in
+    the code, open questions — with item ids and the tasks they come from."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        db.commit()
+        return _with_notice(db, agent, knowledge_service.render(db, knowledge_service.get(db, page_id)))
+
+    return _run(op)
+
+
+@mcp.tool()
+def update_page(agent_key: str, page_id: int | None = None, title: str | None = None, what: str | None = None,
+                how: str | None = None, add: list[NewPageItem] | None = None, resolve: list[int] | None = None,
+                remove: list[int] | None = None, change: str | None = None, brainstorm_id: int | None = None) -> str:
+    """Keep a knowledge page current — usually when you finish a task (Lineo proposes the related pages).
+    Change ONLY what changed: `what` (what it is) / `how` (how it works now) rewrite those parts; `add`
+    decisions (with their why), pitfalls, code pointers, open questions; `resolve` closes items (answered
+    questions, fixed pitfalls), `remove` deletes wrong ones (ids from get_page). No page_id + a `title`
+    starts a page for a new topic. Items are sourced to your task (and `brainstorm_id` if from a discussion)."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        page = knowledge_service.update_page(db, agent, page_id, title, what, how, [a.model_dump() for a in add or []],
+                                             resolve, remove, change, brainstorm_id)
+        return _with_notice(db, agent, "Saved.\n" + knowledge_service.render(db, page))
+
+    return _run(op)
+
+
+@mcp.tool()
+def export_pages(agent_key: str, page_id: int | None = None, workspace: str | None = None) -> str:
+    """Knowledge pages as Markdown (one page, or all of the workspace) — e.g. to write them into the
+    repository (docs/knowledge/<slug>.md) when the human asks."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        db.commit()
+        if page_id is not None:
+            page = knowledge_service.get(db, page_id)
+            return f"<!-- file: docs/knowledge/{knowledge_service.slug(page.title)}.md -->\n" + knowledge_service.markdown(db, page)
+        where = None if workspace == "*" else (workspace or agent.workspace)
+        return "\n".join(f"<!-- file: docs/knowledge/{knowledge_service.slug(p.title)}.md -->\n" + knowledge_service.markdown(db, p)
+                         for p in knowledge_service.listing(db, where)) or "No pages."
 
     return _run(op)
 

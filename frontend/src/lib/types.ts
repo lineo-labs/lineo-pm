@@ -15,6 +15,8 @@ export interface Task {
   updatedAt: Date;
   summary?: string;
   brainstormId?: number;
+  threadId?: number;
+  threadOrder: number;
   labels: Label[];
 }
 
@@ -34,6 +36,7 @@ export interface TaskCard extends Task {
   currentActivity?: string;
   waitingApproval: number;
   agentIds: number[];
+  threadTitle?: string;
 }
 
 export interface Activity {
@@ -119,6 +122,10 @@ export interface BrainstormNote {
   text: string;
   agentId?: number;
   createdAt: Date;
+  /** A question that got its answer. */
+  resolved: boolean;
+  /** An idea overtaken by a later decision or idea. */
+  superseded: boolean;
 }
 
 /** A conversation outside tasks (research, ideas, taking stock) and what came out of it. */
@@ -131,6 +138,11 @@ export interface Brainstorm {
   createdAt: Date;
   updatedAt: Date;
   messages: number;
+  /** Where the discussion is, written when it is distilled. */
+  summary?: string;
+  distilledAt?: Date;
+  /** Requests and replies since the last distillation. */
+  undistilled: number;
   notes: BrainstormNote[];
   tasks: { id: number; title: string; status: TaskStatus }[];
   /** Client sessions that took part: the first one started it, the others continued it. */
@@ -146,3 +158,74 @@ export interface WorkSession {
   messages: number;
   startedIt: boolean;
 }
+
+export type ThreadStatus = "active" | "paused" | "done" | "dropped";
+
+/** A line of work toward a goal: its tasks are the stops on the line (done, in progress, planned). */
+export interface Thread {
+  id: number;
+  title: string;
+  goal?: string;
+  status: ThreadStatus;
+  workspace?: string;
+  summary?: string;
+  summaryUpdatedAt?: Date;
+  summaryByAgentId?: number;
+  createdByAgentId?: number;
+  createdAt: Date;
+  updatedAt: Date;
+  stops: { id: number; title: string; status: TaskStatus }[];
+  brainstorms: number;
+  openQuestions: number;
+}
+
+export interface ThreadNote {
+  id: number;
+  threadId: number;
+  kind: "question" | "decision";
+  text: string;
+  resolved: boolean;
+  agentId?: number;
+  createdAt: Date;
+}
+
+export interface ThreadDetail extends Thread {
+  tasks: TaskCard[];
+  notes: ThreadNote[];
+  fedBy: { id: number; title?: string; notes: number; tasks: number }[];
+  fedNotes: { id: number; brainstormId: number; kind: "question" | "decision"; text: string }[];
+}
+
+export type PageItemKind = "decision" | "pitfall" | "code" | "question";
+
+/** A knowledge page: what the project knows about one topic, written by agents as they finish tasks. */
+export interface KnowledgePage {
+  id: number;
+  title: string;
+  workspace?: string;
+  what?: string;
+  how?: string;
+  createdAt: Date;
+  updatedAt: Date;
+  updatedByAgentId?: number;
+  updatedByTaskId?: number;
+  items: number;
+  tasks: number;
+}
+
+export interface PageItem {
+  id: number;
+  kind: PageItemKind;
+  text: string;
+  resolved: boolean;
+  taskId?: number;
+  brainstormId?: number;
+  createdAt: Date;
+}
+
+export interface PageDetail extends KnowledgePage {
+  itemList: PageItem[];
+  revisions: { id: number; taskId?: number; agentId?: number; change: string; createdAt: Date }[];
+  taskList: { id: number; title: string; status: TaskStatus }[];
+}
+

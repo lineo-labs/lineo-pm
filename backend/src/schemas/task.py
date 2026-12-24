@@ -28,6 +28,7 @@ class TaskUpdate(BaseModel):
     description: Optional[str] = None
     workspace: Optional[str] = None
     brainstorm_id: Optional[int] = None  # null unlinks the task from the brainstorm it came out of
+    thread_id: Optional[int] = None  # null takes the task off its thread
 
 
 class TaskMerge(BaseModel):
@@ -50,6 +51,8 @@ class TaskOut(BaseModel):
     updated_at: datetime
     summary: Optional[str] = None
     brainstorm_id: Optional[int] = None
+    thread_id: Optional[int] = None
+    thread_order: int = 0
 
 
 class LabelOut(BaseModel):
@@ -77,6 +80,7 @@ class TaskCard(TaskOut):
     elapsed_seconds: int = 0
     work_seconds: int = 0
     agent_seconds: int = 0
+    thread_title: Optional[str] = None
 
 
 class TaskTiming(BaseModel):

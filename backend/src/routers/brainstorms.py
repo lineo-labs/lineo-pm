@@ -10,6 +10,7 @@ from src.schemas.agent import AgentEventOut, SessionOut
 from src.schemas.brainstorm import (
     BrainstormNoteCreate,
     BrainstormNoteOut,
+    BrainstormNoteUpdate,
     BrainstormOut,
     BrainstormTask,
     BrainstormUpdate,
@@ -26,6 +27,7 @@ def _out(db: Session, brainstorms: list[Brainstorm]) -> list[BrainstormOut]:
         BrainstormOut(
             id=b.id, title=b.title, workspace=b.workspace, session=b.session, status=b.status,
             created_at=b.created_at, updated_at=b.updated_at, messages=messages.get(b.id, 0),
+            summary=b.summary, distilled_at=b.distilled_at, undistilled=brainstorm_service.undistilled(db, b),
             notes=[BrainstormNoteOut.model_validate(n) for n in brainstorm_service.notes_of(db, b.id)],
             tasks=[BrainstormTask(id=t.id, title=t.title, status=t.status) for t in brainstorm_service.tasks_from(db, b.id)],
             sessions=[SessionOut(**s) for s in brainstorm_service.sessions(db, b)],
@@ -68,6 +70,18 @@ def add_note(brainstorm_id: int, payload: BrainstormNoteCreate, db: Session = De
     db.commit()
     db.refresh(note)
     return note
+
+
+@router.patch("/{brainstorm_id}/notes/{note_id}", response_model=BrainstormNoteOut)
+def update_note(brainstorm_id: int, note_id: int, payload: BrainstormNoteUpdate, db: Session = Depends(get_db)):
+    """Edit a note, mark a question answered or an idea superseded."""
+    return brainstorm_service.update_note(db, brainstorm_service.get(db, brainstorm_id), note_id,
+                                          payload.model_dump(exclude_unset=True))
+
+
+@router.delete("/{brainstorm_id}/notes/{note_id}", status_code=204)
+def delete_note(brainstorm_id: int, note_id: int, db: Session = Depends(get_db)):
+    brainstorm_service.delete_note(db, brainstorm_service.get(db, brainstorm_id), note_id)
 
 
 @router.get("/{brainstorm_id}/conversation", response_model=list[AgentEventOut])

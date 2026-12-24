@@ -22,11 +22,20 @@ class BrainstormNoteOut(BaseModel):
     text: str
     agent_id: Optional[int] = None
     created_at: datetime
+    resolved: bool = False
+    superseded: bool = False
+
+
+class BrainstormNoteUpdate(BaseModel):
+    text: Optional[str] = Field(None, min_length=1, max_length=4000)
+    resolved: Optional[bool] = None
+    superseded: Optional[bool] = None
 
 
 class BrainstormUpdate(BaseModel):
     title: Optional[str] = Field(None, max_length=255)
     status: Optional[Literal["open", "archived"]] = None
+    summary: Optional[str] = None
 
 
 class BrainstormTask(BaseModel):
@@ -46,6 +55,9 @@ class BrainstormOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     messages: int = 0
+    summary: Optional[str] = None
+    distilled_at: Optional[datetime] = None
+    undistilled: int = 0
     notes: list[BrainstormNoteOut] = []
     tasks: list[BrainstormTask] = []
     sessions: list[SessionOut] = []

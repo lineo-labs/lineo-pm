@@ -117,6 +117,8 @@ chat 2026-12-08  "fix oauth docs"         ├─ Tests                      Wed 
 - **Extend finished work:** agents reopen completed tasks instead of starting new ones.
 - **The conversation behind every task:** your requests (including the ones sent mid-run) and the agents' replies are filed under the task and the activity they belong to — reasoning optional, tool output left out. `get_conversation(task_id=…)` gives any agent the *why* behind past work.
 - **Brainstorms for everything that isn't work yet:** research, ideas, taking stock. The conversation is filed automatically, the agent notes ideas, decisions, open questions and references, and when an idea becomes a task the two stay linked. `list_brainstorms` finds the discussion again weeks later.
+- **Threads for work that spans many tasks:** a line of work toward a goal, with a living "where we are", planned tasks, open questions and decisions. Every agent on one of its tasks gets the thread's context, and updates it when it finishes.
+- **Knowledge pages, the project's manual:** one page per topic — what it is, how it works, decisions with their why, pitfalls, where it lives in the code — written by the agent that finishes a task and handed to the next one that starts related work. Exports to Markdown.
 
 ### 📒 Automatic work log & digest
 - Per piece of work, not per session: a task can span many sessions and many agents.
@@ -188,7 +190,7 @@ Three channels, one source of truth:
 
 | Channel | Used for |
 |---|---|
-| **MCP server** (`/mcp`) | Agents **act** on the board: `list_tasks`, `start_task`, `join_task`, `get_task`, `finish_task`, `next_activity`, `claim_activity`, `update_activity`, `complete_activity`, `add_activities`, `get_activity`, `get_conversation`, `note_ideas`, `list_brainstorms`, `get_brainstorm`, `join_brainstorm`, `wait_for_human`, `log_progress`, `my_status`, `send_message`, `read_messages`, `list_agents`, `get_changes`. Every answer carries a `[LINEO]` notice when the task changed. |
+| **MCP server** (`/mcp`) | Agents **act** on the board: `list_tasks`, `start_task`, `join_task`, `get_task`, `finish_task`, `next_activity`, `claim_activity`, `update_activity`, `complete_activity`, `add_activities`, `get_activity`, `get_conversation`, `note_ideas`, `list_brainstorms`, `get_brainstorm`, `join_brainstorm`, `start_thread`, `list_threads`, `get_thread`, `update_thread`, `set_thread`, `plan_tasks`, `search_pages`, `get_page`, `update_page`, `export_pages`, `wait_for_human`, `log_progress`, `my_status`, `send_message`, `read_messages`, `list_agents`, `get_changes`. Every answer carries a `[LINEO]` notice when the task changed. |
 | **Hooks** (`/api/agent-hooks`) | Agent clients **report** automatically — sessions, subagents, tool calls, to-do lists, reasoning and text from the transcript — and Lineo **pushes** your changes and messages back after each tool call. `PreToolUse` blocks an agent whose task is paused, stopped or waiting at a checkpoint; `Stop` keeps it going while work remains. |
 | **UI** | You **watch and steer**: board, task view (activities, agents, feed + messages, timeline), activity detail with reasoning — live via Server-Sent Events. |
 

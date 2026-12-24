@@ -10,7 +10,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from src.db.database import SessionLocal, get_db
-from src.db.models import Activity, Agent, AgentEvent, Message, Task
+from src.db.models import Activity, Agent, AgentEvent, Message, Task, Thread
 from src.schemas.agent import AgentEventOut, AgentOut, MessageCreate, MessageOut, SessionOut
 from src.schemas.task import (
     LabelOut,
@@ -22,7 +22,7 @@ from src.schemas.task import (
     TaskTiming,
     TaskUpdate,
 )
-from src.services import brainstorm_service, plan_service
+from src.services import brainstorm_service, plan_service, thread_service
 
 router = APIRouter(tags=["tasks"])
 
@@ -39,6 +39,8 @@ def _cards(db: Session, tasks: list[Task]) -> list[TaskCard]:
     agents = db.query(Agent).filter(Agent.task_id.in_(ids)).all() if ids else []
     labels = plan_service.task_labels(db, ids)
     timing = plan_service.task_timing(db, ids)
+    thread_ids = {t.thread_id for t in tasks if t.thread_id}
+    thread_titles = dict(db.query(Thread.id, Thread.title).filter(Thread.id.in_(thread_ids)).all()) if thread_ids else {}
     cards = []
     for task in tasks:
         own = [a for a in activities if a.task_id == task.id]
@@ -54,6 +56,7 @@ def _cards(db: Session, tasks: list[Task]) -> list[TaskCard]:
             elapsed_seconds=round(timing.get(task.id, {}).get("elapsed", 0)),
             work_seconds=round(timing.get(task.id, {}).get("work", 0)),
             agent_seconds=round(timing.get(task.id, {}).get("agent", 0)),
+            thread_title=thread_titles.get(task.thread_id),
         ))
     return cards
 
@@ -120,6 +123,8 @@ def update_task(task_id: int, payload: TaskUpdate, db: Session = Depends(get_db)
     task = plan_service.get_task(db, task_id)
     if "brainstorm_id" in fields:
         task = brainstorm_service.link_task(db, task, fields.pop("brainstorm_id"))
+    if "thread_id" in fields:
+        task = thread_service.set_thread(db, task, fields.pop("thread_id"))
     return plan_service.edit_task(db, task, fields) if fields else task
 
 

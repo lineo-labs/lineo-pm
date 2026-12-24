@@ -134,9 +134,10 @@ export const BrainstormList = ({ workspace, now, onOpen, onOpenTask }: Brainstor
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
+                    {b.summary && <p className="mt-2 line-clamp-2 pl-[23px] text-xs text-fg-muted">{b.summary}</p>}
                     {b.notes.length > 0 && (
                       <ul className="mt-3 flex flex-col gap-1 pl-[23px]">
-                        {b.notes.slice(0, 3).map((n) => (
+                        {b.notes.filter((n) => !n.resolved && !n.superseded).slice(0, 3).map((n) => (
                           <li key={n.id} className="flex items-start gap-2 text-xs text-fg-muted">
                             <Icon name={NOTE_STYLE[n.kind].icon} size={12} className={`mt-0.5 shrink-0 ${NOTE_STYLE[n.kind].tone}`} />
                             <span className="line-clamp-1">{n.text}</span>

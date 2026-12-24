@@ -6,13 +6,17 @@ import {
   fetchBrainstorm,
   fetchBrainstorms,
   fetchTaskSessions,
+  fetchTaskPages,
+  createThread,
+  fetchThread,
+  fetchThreads,
   taskAction,
   updateTask,
   type TaskAction,
 } from "../../lib/api";
 import { TASK_STATUS_LABEL, formatSeconds, isLive, isTyping, timeAgo } from "../../lib/format";
 import { useTaskLive } from "../../lib/useLive";
-import type { Brainstorm, Task, WorkSession } from "../../lib/types";
+import type { Brainstorm, KnowledgePage, Task, Thread, ThreadDetail, WorkSession } from "../../lib/types";
 import { Avatar } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
 import { LabelChips } from "../ui/LabelChips";
@@ -35,6 +39,8 @@ interface TaskViewProps {
   onDeleted: () => void;
   onOpenTask: (id: number) => void;
   onOpenBrainstorm: (id: number) => void;
+  onOpenThread: (id: number) => void;
+  onOpenPage: (id: number) => void;
 }
 
 type Tab = "activities" | "timeline";
@@ -46,7 +52,7 @@ const ACTION_TOAST: Record<TaskAction, string> = {
   reopen: "Reopened",
 };
 
-export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask, onOpenBrainstorm }: TaskViewProps) => {
+export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask, onOpenBrainstorm, onOpenThread, onOpenPage }: TaskViewProps) => {
   const live = useTaskLive(taskId);
   const toast = useToast();
   const [selectedAgentId, setSelectedAgentId] = useState<number | undefined>();
@@ -261,6 +267,30 @@ export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask, onOpenBra
           </div>
         )}
         <TaskSessions taskId={task.id} version={task.version} />
+        <TaskPages taskId={task.id} version={task.version} status={task.status} onOpen={onOpenPage} />
+        <div className="flex flex-wrap items-center gap-2">
+        <ThreadPlace
+          task={task}
+          onOpen={onOpenThread}
+          onChange={async (threadId, message) => {
+            try {
+              await updateTask(task.id, { thread_id: threadId });
+              await live.refresh();
+              toast(message, "success");
+            } catch (err) {
+              onError(err instanceof Error ? err.message : "API error");
+            }
+          }}
+          onCreate={async (title) => {
+            try {
+              const thread = await createThread({ title, workspace: task.workspace, task_ids: [task.id] });
+              await live.refresh();
+              toast(`Thread “${thread.title}” started with this task`, "success");
+            } catch (err) {
+              onError(err instanceof Error ? err.message : "API error");
+            }
+          }}
+        />
         {task.brainstormId == null ? (
           <BrainstormPicker
             workspace={task.workspace}
@@ -289,6 +319,7 @@ export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask, onOpenBra
             }}
           />
         )}
+        </div>
       </header>
 
       {task.status === "paused" && (
@@ -617,6 +648,172 @@ const BrainstormChoices = ({ workspace, onPick }: { workspace?: string; onPick: 
           ))
         )}
       </div>
+    </div>
+  );
+};
+
+/** Where the task sits on its thread, or a picker to put it on one. */
+const ThreadPlace = ({
+  task,
+  onOpen,
+  onChange,
+  onCreate,
+}: {
+  task: Task;
+  onOpen: (id: number) => void;
+  onChange: (threadId: number | null, message: string) => void;
+  onCreate: (title: string) => void;
+}) => {
+  const [thread, setThread] = useState<ThreadDetail | null>(null);
+  useEffect(() => {
+    if (task.threadId == null) return setThread(null);
+    let cancelled = false;
+    fetchThread(task.threadId)
+      .then((t) => !cancelled && setThread(t))
+      .catch(() => !cancelled && setThread(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [task.threadId, task.version]);
+
+  if (task.threadId != null) {
+    const index = thread ? thread.tasks.findIndex((t) => t.id === task.id) : -1;
+    return (
+      <span className="mt-3 inline-flex max-w-full items-center rounded-lg border border-accent/20 bg-accent/[0.06] text-xs text-accent-fg">
+        <button
+          type="button"
+          onClick={() => onOpen(task.threadId!)}
+          className="inline-flex min-w-0 items-center gap-1.5 rounded-l-lg py-1 pl-2.5 pr-1.5 transition-colors hover:bg-accent/10"
+          title="Open the thread this task is on"
+        >
+          <Icon name="thread" size={13} />
+          {index >= 0 && thread && (
+            <span className="text-fg-subtle">
+              Stop {index + 1} of {thread.tasks.length} on
+            </span>
+          )}
+          <span className="truncate font-medium">{thread?.title ?? "its thread"}</span>
+          <Icon name="chevronRight" size={12} />
+        </button>
+        <button
+          type="button"
+          onClick={() => confirm("Take this task off the thread? The thread stays.") && onChange(null, "Taken off the thread")}
+          className="rounded-r-lg border-l border-accent/20 px-1.5 py-1 text-fg-subtle transition-colors hover:bg-accent/10 hover:text-fg"
+          title="Take off the thread"
+          aria-label="Take off the thread"
+        >
+          <Icon name="x" size={12} />
+        </button>
+      </span>
+    );
+  }
+  return (
+    <Menu
+      trigger={({ toggle }) => (
+        <button
+          type="button"
+          onClick={toggle}
+          className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-dashed border-line/15 px-2.5 py-1 text-xs text-fg-subtle transition-colors hover:border-accent/40 hover:text-accent-fg"
+          title="Put this task on a line of work"
+        >
+          <Icon name="thread" size={13} />
+          Add to a thread
+        </button>
+      )}
+    >
+      {(close) => (
+        <ThreadChoices
+          workspace={task.workspace}
+          onPick={(t) => {
+            close();
+            onChange(t.id, `On thread “${t.title}”`);
+          }}
+          onNew={() => {
+            close();
+            const title = prompt("Title of the new thread", task.title);
+            if (title?.trim()) onCreate(title.trim());
+          }}
+        />
+      )}
+    </Menu>
+  );
+};
+
+const ThreadChoices = ({
+  workspace,
+  onPick,
+  onNew,
+}: {
+  workspace?: string;
+  onPick: (thread: Thread) => void;
+  onNew: () => void;
+}) => {
+  const [items, setItems] = useState<Thread[] | null>(null);
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    fetchThreads({ workspace, status: "active,paused" })
+      .then((data) => !cancelled && setItems(data))
+      .catch(() => !cancelled && setItems([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [workspace]);
+  const q = query.trim().toLowerCase();
+  const shown = (items ?? []).filter((t) => !q || t.title.toLowerCase().includes(q) || (t.goal ?? "").toLowerCase().includes(q));
+  return (
+    <div className="w-80">
+      <input autoFocus className="field mb-1 h-8 py-1 text-xs" placeholder="Find a thread…" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <div className="scroll-thin max-h-72 overflow-y-auto">
+        {items === null ? (
+          <div className="skeleton m-1 h-8" />
+        ) : (
+          shown.map((t) => (
+            <MenuItem key={t.id} onSelect={() => onPick(t)}>
+              <Icon name="thread" size={13} className="shrink-0 text-accent-fg" />
+              <span className="min-w-0 flex-1 truncate">{t.title}</span>
+              <span className="shrink-0 text-2xs text-fg-faint">{t.stops.length} stops</span>
+            </MenuItem>
+          ))
+        )}
+        {items !== null && shown.length === 0 && <p className="px-2 py-2 text-xs text-fg-subtle">No active thread matches.</p>}
+      </div>
+      <div className="mt-1 border-t border-line/[0.07] pt-1">
+        <MenuItem onSelect={onNew}>
+          <Icon name="plus" size={13} /> New thread with this task
+        </MenuItem>
+      </div>
+    </div>
+  );
+};
+
+/** The knowledge pages this task created or updated. */
+const TaskPages = ({ taskId, version, status, onOpen }: { taskId: number; version: number; status: string; onOpen: (id: number) => void }) => {
+  const [pages, setPages] = useState<KnowledgePage[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    fetchTaskPages(taskId)
+      .then((data) => !cancelled && setPages(data))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [taskId, version, status]);
+  if (!pages.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-2xs text-fg-subtle">
+      <span>Knowledge it updated:</span>
+      {pages.map((p) => (
+        <button
+          key={p.id}
+          type="button"
+          onClick={() => onOpen(p.id)}
+          className="inline-flex items-center gap-1 rounded-md border border-line/10 bg-surface-2 px-1.5 py-0.5 transition-colors hover:border-line/20 hover:text-fg"
+        >
+          <Icon name="book" size={11} />
+          {p.title}
+        </button>
+      ))}
     </div>
   );
 };

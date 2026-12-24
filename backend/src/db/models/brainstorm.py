@@ -2,7 +2,8 @@
 
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import false as sa_false
 
 from src.db.models.base import Base
 
@@ -25,6 +26,10 @@ class Brainstorm(Base):
         created_by_agent_id (int | None): Agent whose conversation started it.
         created_at (datetime): Creation time.
         updated_at (datetime): Last conversation or note.
+        summary (str | None): Where the discussion is, in a few lines (written when it is distilled).
+        distilled_until (int): Last conversation event the notes and summary take into account.
+        distilled_at (datetime | None): When it was last distilled.
+        nudged_at_event (int): Conversation event at which the agent was last asked to distill (asked once).
     """
     __tablename__ = "brainstorms"
 
@@ -37,6 +42,10 @@ class Brainstorm(Base):
     created_by_agent_id = Column(Integer, nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    summary = Column(Text, nullable=True)
+    distilled_until = Column(Integer, nullable=False, default=0, server_default="0")
+    distilled_at = Column(DateTime, nullable=True)
+    nudged_at_event = Column(Integer, nullable=False, default=0, server_default="0")
 
 
 class BrainstormNote(Base):
@@ -49,6 +58,8 @@ class BrainstormNote(Base):
         text (str): The idea, decision, open question or reference (a URL, a paper, a file).
         agent_id (int | None): Agent that wrote it (None for the human).
         created_at (datetime): When it was noted.
+        resolved (bool): A question that got its answer.
+        superseded (bool): An idea overtaken by a later decision or idea.
     """
     __tablename__ = "brainstorm_notes"
 
@@ -58,3 +69,5 @@ class BrainstormNote(Base):
     text = Column(Text, nullable=False)
     agent_id = Column(Integer, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    resolved = Column(Boolean, nullable=False, default=False, server_default=sa_false())
+    superseded = Column(Boolean, nullable=False, default=False, server_default=sa_false())

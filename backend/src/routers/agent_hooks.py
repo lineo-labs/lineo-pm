@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from src.db.models import Activity, Agent, AgentEvent, Task
 from src.db.database import get_db
 from src.security import require_token
-from src.services import brainstorm_service, plan_service
+from src.services import brainstorm_service, plan_service, thread_service
 
 router = APIRouter(prefix="/agent-hooks", tags=["agent-hooks"], dependencies=[Depends(require_token)])
 
@@ -79,7 +79,8 @@ def protocol(agent: Agent) -> str:
         "extending); otherwise `start_task` with a clear "
         "title and your first activities (the first one is claimed for you). Questions, research and "
         "discussions are filed automatically as a BRAINSTORM: when ideas, decisions, open questions or references "
-        "come up, keep them with `note_ideas` (and title it once the topic is clear); `list_brainstorms` / "
+        "come up, keep them with `note_ideas` (and title it once the topic is clear); when Lineo asks you to distill "
+        "a discussion, do it with `note_ideas` (new notes, answered questions, a short summary); `list_brainstorms` / "
         "`join_brainstorm` pick up an earlier discussion.\n"
         "2. A task is an ordered list of ACTIVITIES. Before starting one call `claim_activity`; finish it with "
         "`complete_activity` and a short result. Add activities you discover with `add_activities`. "
@@ -100,6 +101,9 @@ def _context_for(db: Session, agent: Agent, with_status: bool = False) -> str:
     task = db.get(Task, agent.task_id) if agent.task_id else None
     if task is not None and task.status in plan_service.OPEN_TASK_STATUSES:
         parts.append("You are on this task:\n" + plan_service.render_task(db, task))
+        thread = thread_service.context_for(db, task)
+        if thread:
+            parts.append(thread)
         agent.last_seen_version = task.version
     else:
         parts.append(plan_service.render_board(db, agent.workspace))
@@ -140,9 +144,14 @@ def handle_hook(client: str, event: str, payload: dict, db: Session = Depends(ge
         hint = None
         if prompt:
             # outside an open task the request opens (or continues) the session's brainstorm
+            previous = brainstorm_service.current(db, agent) or brainstorm_service.recent_of_session(db, agent)
             home = brainstorm_service.conversation_home(db, agent, new_request=True, request=prompt)
-            # a discussion that just started may be one the human had before, in another session
-            hint = brainstorm_service.suggestion(db, home, prompt) if home and brainstorm_service.is_new(db, home) else None
+            # a discussion that just started may be one the human had before, in another session;
+            # the one it leaves behind should be distilled
+            hint = "\n\n".join(filter(None, [
+                brainstorm_service.suggestion(db, home, prompt) if home and brainstorm_service.is_new(db, home) else None,
+                brainstorm_service.topic_change_hint(db, previous, home),
+            ])) or None
             plan_service.log_event(db, "prompt", f"request to {agent.name}: {prompt.splitlines()[0][:140]}", agent,
                                    activity_id=None if home else agent.current_activity_id,
                                    payload={"prompt": prompt[:4000]}, brainstorm_id=home.id if home else None)
@@ -263,6 +272,11 @@ def _on_stop(db: Session, agent: Agent, event: str, payload: dict) -> dict:
                 reasons.append("Your Lineo task still has open activities. Continue with `next_activity`, "
                                "`finish_task` if the work is complete, or tell the human why you stop via "
                                "`send_message`.")
+        if not reasons and not already_blocked and event == "Stop":
+            # a long discussion nobody distilled: ask the agent once, while it still has it in context
+            nudge = brainstorm_service.stop_nudge(db, agent)
+            if nudge:
+                reasons.append(nudge)
 
     if reasons:
         plan_service.log_event(db, "stop_blocked", f"{agent.name} was asked to continue", agent)

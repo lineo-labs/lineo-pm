@@ -23,6 +23,11 @@ const PATHS = {
   timeline: "M3 6h10M7 12h12M5 18h8",
   activity: "M22 12h-4l-3 9L9 3l-3 9H2",
   sparkle: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z",
+  // a metro line: a thread of work, like the logo
+  thread: "M6 7.5v5.5a4 4 0 0 0 4 4h7.5M3.5 5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M17.5 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0",
+  arrowUp: "M12 19V5m0 0-6 6m6-6 6 6",
+  book: "M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5z",
+  arrowDown: "M12 5v14m0 0-6-6m6 6 6-6",
   note: "M4 4h16v12l-4 4H4zM16 20v-4h4",
   stop: "M6 6h12v12H6z",
   pause: "M8 5v14M16 5v14",

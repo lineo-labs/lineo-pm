@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from src.db.models import Agent, AgentEvent, Brainstorm, BrainstormNote, Task
+from src.db.models import Agent, AgentEvent, Brainstorm, BrainstormNote, Task, ThreadBrainstorm
 from src.db.models.brainstorm import BRAINSTORM_STATUSES, NOTE_KINDS
 from src.services import plan_service
 from src.services.plan_service import CONVERSATION_TYPES, NotFound, OPEN_TASK_STATUSES, PlanError
@@ -92,15 +92,7 @@ def conversation_home(db: Session, agent: Agent, new_request: bool = False, requ
     brainstorm = current(db, agent)
     if new_request:
         owner = master(db, agent)
-        if brainstorm is None:
-            session = plan_service.root_session(db, owner)
-            brainstorm = (
-                db.query(Brainstorm)
-                .filter(Brainstorm.session == session, Brainstorm.status == "open",
-                        Brainstorm.updated_at >= datetime.utcnow() - REUSE_WITHIN)
-                .order_by(Brainstorm.updated_at.desc(), Brainstorm.id.desc())
-                .first()
-            )
+        brainstorm = brainstorm or recent_of_session(db, owner)
         if brainstorm is None or (request and not is_new(db, brainstorm) and not _just_joined(db, owner, brainstorm)
                                   and not continues(db, brainstorm, request)):
             brainstorm = start(db, owner)
@@ -108,6 +100,18 @@ def conversation_home(db: Session, agent: Agent, new_request: bool = False, requ
     if brainstorm is not None:
         brainstorm.updated_at = datetime.utcnow()
     return brainstorm
+
+
+def recent_of_session(db: Session, agent: Agent) -> Brainstorm | None:
+    """The session's open brainstorm touched within REUSE_WITHIN, if any."""
+    session = plan_service.root_session(db, master(db, agent))
+    return (
+        db.query(Brainstorm)
+        .filter(Brainstorm.session == session, Brainstorm.status == "open",
+                Brainstorm.updated_at >= datetime.utcnow() - REUSE_WITHIN)
+        .order_by(Brainstorm.updated_at.desc(), Brainstorm.id.desc())
+        .first()
+    )
 
 
 def start(db: Session, agent: Agent, title: str | None = None, session: str | None = None) -> Brainstorm:
@@ -151,21 +155,136 @@ def add_notes(db: Session, brainstorm: Brainstorm, notes: list[dict], agent: Age
     return added
 
 
-def note_for_agent(db: Session, agent: Agent, notes: list[dict], title: str | None = None) -> Brainstorm:
-    """Notes (and a title) from an agent, on its session's current brainstorm (started if needed)."""
-    brainstorm = current(db, agent)
-    if brainstorm is None:
-        if _on_open_task(db, agent):
-            raise PlanError(f"You are on task #{agent.task_id}: keep notes on it with log_progress. "
-                            "Brainstorms collect conversation outside tasks.")
-        owner = master(db, agent)
-        brainstorm = start(db, owner)
-        owner.brainstorm_id = brainstorm.id
-    if title and title.strip():
-        brainstorm.title = title.strip()[:255]
+def note_for_agent(
+    db: Session,
+    agent: Agent,
+    notes: list[dict],
+    title: str | None = None,
+    summary: str | None = None,
+    resolve: list[int] | None = None,
+    supersede: list[int] | None = None,
+    brainstorm_id: int | None = None,
+) -> Brainstorm:
+    """An agent distills a brainstorm (its session's current one unless `brainstorm_id`): new notes, a
+    title, `summary` (where the discussion is), questions answered (`resolve`), ideas overtaken
+    (`supersede`). Notes are valid at once. It moves the distillation cursor to the latest message.
+
+    A title names an untitled brainstorm. A different title on a titled one means the topic changed:
+    a new brainstorm starts with that title and takes the latest request (and what followed it), so
+    the earlier discussion keeps its name and its notes.
+    """
+    owner = master(db, agent)
+    if brainstorm_id is not None:
+        brainstorm = get(db, brainstorm_id)
+    else:
+        brainstorm = current(db, agent)
+        if brainstorm is None:
+            if _on_open_task(db, agent):
+                raise PlanError(f"You are on task #{agent.task_id}: keep notes on it with log_progress, or pass "
+                                "brainstorm_id to distill a brainstorm. Brainstorms collect conversation outside tasks.")
+            brainstorm = start(db, owner)
+            owner.brainstorm_id = brainstorm.id
+    title = (title or "").strip()[:255]
+    if title and brainstorm.title and title.lower() != brainstorm.title.lower() and brainstorm_id is None:
+        brainstorm = _split(db, owner, brainstorm, title)
+    elif title:
+        brainstorm.title = title
     add_notes(db, brainstorm, notes, agent)
+    _mark_notes(db, brainstorm, resolve or [], "question", "resolved")
+    _mark_notes(db, brainstorm, supersede or [], "idea", "superseded")
+    if summary is not None:
+        brainstorm.summary = summary.strip() or None
+    brainstorm.distilled_until = latest_message_id(db, brainstorm.id)
+    brainstorm.distilled_at = datetime.utcnow()
     db.commit()
     return brainstorm
+
+
+def _mark_notes(db: Session, brainstorm: Brainstorm, ids: list[int], kind: str, flag: str) -> None:
+    for note_id in ids:
+        note = db.get(BrainstormNote, note_id)
+        if note is None or note.brainstorm_id != brainstorm.id:
+            raise NotFound(f"Note {note_id} not found in brainstorm {brainstorm.id}")
+        if note.kind != kind:
+            raise PlanError(f"Note {note_id} is a {note.kind}: only {kind}s can be {flag}")
+        setattr(note, flag, True)
+
+
+# --------------------------------------------------------------------------- distillation
+
+# undistilled messages (requests + replies) after which a stopping agent is asked to distill
+DISTILL_AFTER = 6
+
+
+def latest_message_id(db: Session, brainstorm_id: int) -> int:
+    return db.query(func.max(AgentEvent.id)).filter(AgentEvent.brainstorm_id == brainstorm_id,
+                                                    AgentEvent.type.in_(("prompt", "said"))).scalar() or 0
+
+
+def undistilled(db: Session, brainstorm: Brainstorm) -> int:
+    """Requests and replies since the last distillation."""
+    return db.query(func.count(AgentEvent.id)).filter(
+        AgentEvent.brainstorm_id == brainstorm.id, AgentEvent.type.in_(("prompt", "said")),
+        AgentEvent.id > (brainstorm.distilled_until or 0)).scalar() or 0
+
+
+def distill_request(db: Session, brainstorm: Brainstorm, why: str) -> str:
+    count = undistilled(db, brainstorm)
+    return (f"[LINEO] {why} Distill brainstorm #{brainstorm.id} {title_of(brainstorm)} ({count} message"
+            f"{'' if count == 1 else 's'} since its last distillation): call note_ideas(brainstorm_id={brainstorm.id}, …) "
+            "with the new ideas, decisions, open questions and references, resolve=[ids of questions now answered], "
+            "supersede=[ids of ideas overtaken], and summary=where the discussion is now (2-4 lines); title it if "
+            "it has none. Only what is new — get_brainstorm shows the notes with their ids.")
+
+
+def stop_nudge(db: Session, agent: Agent) -> str | None:
+    """When an agent stops after a long stretch of discussion that nobody distilled: ask it once."""
+    if _on_open_task(db, agent):
+        return None
+    brainstorm = current(db, agent)
+    if brainstorm is None or undistilled(db, brainstorm) < DISTILL_AFTER:
+        return None
+    latest = latest_message_id(db, brainstorm.id)
+    since_nudge = db.query(func.count(AgentEvent.id)).filter(
+        AgentEvent.brainstorm_id == brainstorm.id, AgentEvent.type.in_(("prompt", "said")),
+        AgentEvent.id > (brainstorm.nudged_at_event or 0)).scalar() or 0
+    if since_nudge < DISTILL_AFTER:
+        return None
+    brainstorm.nudged_at_event = latest
+    db.commit()
+    return distill_request(db, brainstorm, "Before you stop: this discussion has grown since it was last distilled.")
+
+
+def topic_change_hint(db: Session, previous: Brainstorm | None, home: Brainstorm | None) -> str | None:
+    """The request moved to another topic: the discussion left behind should be distilled."""
+    if previous is None or home is None or previous.id == home.id or undistilled(db, previous) < 2:
+        return None
+    return distill_request(db, previous, "The conversation moved to another topic.")
+
+
+def task_hint(db: Session, task: Task) -> str | None:
+    """A task came out of a brainstorm: fix the decisions that led to it first."""
+    if task.brainstorm_id is None:
+        return None
+    brainstorm = db.get(Brainstorm, task.brainstorm_id)
+    if brainstorm is None or undistilled(db, brainstorm) < 2:
+        return None
+    return distill_request(db, brainstorm, "This task comes out of a discussion: before starting, keep what led to it.")
+
+
+def _split(db: Session, owner: Agent, previous: Brainstorm, title: str) -> Brainstorm:
+    """Start a brainstorm on a new topic with the owner's latest request and what came after it."""
+    fresh = start(db, owner, title=title)
+    last_prompt = (db.query(AgentEvent.id)
+                   .filter(AgentEvent.brainstorm_id == previous.id, AgentEvent.type == "prompt")
+                   .order_by(AgentEvent.id.desc()).first())
+    if last_prompt is not None:
+        (db.query(AgentEvent)
+         .filter(AgentEvent.brainstorm_id == previous.id, AgentEvent.id >= last_prompt[0])
+         .update({AgentEvent.brainstorm_id: fresh.id}, synchronize_session=False))
+    owner.brainstorm_id = fresh.id
+    db.flush()
+    return fresh
 
 
 def join(db: Session, agent: Agent, brainstorm_id: int) -> Brainstorm:
@@ -181,9 +300,30 @@ def join(db: Session, agent: Agent, brainstorm_id: int) -> Brainstorm:
     return brainstorm
 
 
+def update_note(db: Session, brainstorm: Brainstorm, note_id: int, fields: dict) -> BrainstormNote:
+    """Human edit of a note: text, answered (questions), superseded (ideas)."""
+    note = db.get(BrainstormNote, note_id)
+    if note is None or note.brainstorm_id != brainstorm.id:
+        raise NotFound(f"Note {note_id} not found in brainstorm {brainstorm.id}")
+    if fields.get("text"):
+        note.text = str(fields["text"]).strip()[:4000]
+    for flag in ("resolved", "superseded"):
+        if flag in fields and fields[flag] is not None:
+            setattr(note, flag, bool(fields[flag]))
+    brainstorm.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(note)
+    return note
+
+
+def delete_note(db: Session, brainstorm: Brainstorm, note_id: int) -> None:
+    db.query(BrainstormNote).filter(BrainstormNote.id == note_id, BrainstormNote.brainstorm_id == brainstorm.id).delete()
+    db.commit()
+
+
 def update(db: Session, brainstorm: Brainstorm, fields: dict) -> Brainstorm:
-    """Human edit of title / status."""
-    unknown = set(fields) - {"title", "status"}
+    """Human edit of title / status / summary."""
+    unknown = set(fields) - {"title", "status", "summary"}
     if unknown:
         raise PlanError(f"Unknown fields: {', '.join(sorted(unknown))}")
     if "status" in fields:
@@ -194,6 +334,8 @@ def update(db: Session, brainstorm: Brainstorm, fields: dict) -> Brainstorm:
             db.query(Agent).filter(Agent.brainstorm_id == brainstorm.id).update({Agent.brainstorm_id: None})
     if "title" in fields:
         brainstorm.title = (fields["title"] or "").strip()[:255] or None
+    if "summary" in fields:
+        brainstorm.summary = (fields["summary"] or "").strip() or None
     brainstorm.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(brainstorm)
@@ -204,6 +346,7 @@ def delete(db: Session, brainstorm: Brainstorm) -> None:
     db.query(Agent).filter(Agent.brainstorm_id == brainstorm.id).update({Agent.brainstorm_id: None})
     db.query(Task).filter(Task.brainstorm_id == brainstorm.id).update({Task.brainstorm_id: None})
     db.query(AgentEvent).filter(AgentEvent.brainstorm_id == brainstorm.id).delete()
+    db.query(ThreadBrainstorm).filter(ThreadBrainstorm.brainstorm_id == brainstorm.id).delete()
     db.delete(brainstorm)
     db.commit()
 
@@ -358,7 +501,9 @@ def render_list(db: Session, items: list[Brainstorm], limit: int = 20) -> str:
             f"{tasks[b.id]} tasks" if tasks.get(b.id) else None, b.status if b.status != "open" else None,
             f"updated {b.updated_at:%Y-%m-%d %H:%M}"]))
         lines.append(f"- #{b.id} {title_of(b)} — {meta}")
-        for note in first_notes.get(b.id, [])[:2]:
+        if b.summary:
+            lines.append(f"  {b.summary[:200]}")
+        for note in [n for n in first_notes.get(b.id, []) if not (n.resolved or n.superseded)][:2]:
             lines.append(f"  {NOTE_ICONS[note.kind]} {note.text[:160]}")
     if len(items) > limit:
         lines.append(f"... and {len(items) - limit} more: narrow with query or since.")
@@ -368,14 +513,22 @@ def render_list(db: Session, items: list[Brainstorm], limit: int = 20) -> str:
 def render(db: Session, brainstorm: Brainstorm, with_conversation: bool = False, thinking: bool = False) -> str:
     lines = [f"BRAINSTORM #{brainstorm.id} {title_of(brainstorm)} — {brainstorm.status}"
              + (f" [{brainstorm.workspace}]" if brainstorm.workspace else "")]
+    if brainstorm.summary:
+        lines.append(f"Where the discussion is: {brainstorm.summary}")
     notes = notes_of(db, brainstorm.id)
     for kind in NOTE_KINDS:
         of_kind = [n for n in notes if n.kind == kind]
         if of_kind:
             lines.append(f"{NOTE_ICONS[kind]} {kind}s:")
-            lines += [f"- {n.text}" for n in of_kind]
+            lines += [f"- [#{n.id}] {n.text}" + (" (answered)" if n.resolved else "") + (" (superseded)" if n.superseded else "")
+                      for n in of_kind]
     if not notes:
         lines.append("No notes yet.")
+    pending = undistilled(db, brainstorm)
+    if brainstorm.distilled_at:
+        lines.append(f"Distilled {brainstorm.distilled_at:%Y-%m-%d %H:%M}, {pending} message{'' if pending == 1 else 's'} since.")
+    elif pending:
+        lines.append(f"Never distilled: {pending} messages.")
     taking_part = sessions(db, brainstorm)
     if taking_part:
         lines.append(plan_service.render_sessions(taking_part))

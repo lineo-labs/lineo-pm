@@ -4,10 +4,14 @@ import { AppShell } from "./components/AppShell";
 import { Board } from "./components/Board/Board";
 import { BrainstormList } from "./components/Brainstorms/BrainstormList";
 import { BrainstormView } from "./components/Brainstorms/BrainstormView";
+import { KnowledgeList } from "./components/Knowledge/KnowledgeList";
+import { PageView } from "./components/Knowledge/PageView";
 import { Digest } from "./components/Digest/Digest";
 import { ConnectAgents } from "./components/Run/ConnectAgents";
 import { TaskView } from "./components/Run/RunView";
 import { Sidebar } from "./components/Sidebar";
+import { ThreadList } from "./components/Threads/ThreadList";
+import { ThreadView } from "./components/Threads/ThreadView";
 import { Icon } from "./components/ui/Icon";
 import { Modal } from "./components/ui/Modal";
 import { ToastProvider } from "./components/ui/Toast";
@@ -18,12 +22,22 @@ type Route =
   | { name: "digest" }
   | { name: "task"; id: number }
   | { name: "brainstorms" }
-  | { name: "brainstorm"; id: number };
+  | { name: "brainstorm"; id: number }
+  | { name: "threads" }
+  | { name: "thread"; id: number }
+  | { name: "knowledge" }
+  | { name: "page"; id: number };
 
 const parseHash = (): Route => {
   const hash = window.location.hash;
   if (hash.startsWith("#/digest")) return { name: "digest" };
   if (hash.startsWith("#/brainstorms")) return { name: "brainstorms" };
+  if (hash.startsWith("#/threads")) return { name: "threads" };
+  if (hash.startsWith("#/knowledge")) return { name: "knowledge" };
+  const page = hash.match(/^#\/page\/(\d+)/);
+  if (page) return { name: "page", id: Number(page[1]) };
+  const thread = hash.match(/^#\/thread\/(\d+)/);
+  if (thread) return { name: "thread", id: Number(thread[1]) };
   const brainstorm = hash.match(/^#\/brainstorm\/(\d+)/);
   if (brainstorm) return { name: "brainstorm", id: Number(brainstorm[1]) };
   const match = hash.match(/^#\/task\/(\d+)/);
@@ -85,6 +99,18 @@ export const App = () => {
   const openBrainstorm = (id: number) => {
     window.location.hash = `#/brainstorm/${id}`;
   };
+  const openThreads = () => {
+    window.location.hash = "#/threads";
+  };
+  const openThread = (id: number) => {
+    window.location.hash = `#/thread/${id}`;
+  };
+  const openKnowledge = () => {
+    window.location.hash = "#/knowledge";
+  };
+  const openPage = (id: number) => {
+    window.location.hash = `#/page/${id}`;
+  };
 
   const waiting = board.tasks.reduce((n, t) => n + t.waitingApproval, 0);
   useEffect(() => {
@@ -113,15 +139,57 @@ export const App = () => {
       onDeleted={openBoard}
       onOpenTask={openTask}
       onOpenBrainstorm={openBrainstorm}
+      onOpenThread={openThread}
+      onOpenPage={openPage}
     />
+  ) : route.name === "page" ? (
+    <PageView
+      key={route.id}
+      pageId={route.id}
+      agents={board.agents}
+      now={now}
+      onBack={openKnowledge}
+      onOpenTask={openTask}
+      onOpenBrainstorm={openBrainstorm}
+    />
+  ) : route.name === "knowledge" ? (
+    <KnowledgeList workspace={workspace} now={now} onOpen={openPage} />
+  ) : route.name === "thread" ? (
+    <ThreadView
+      key={route.id}
+      threadId={route.id}
+      boardTasks={board.tasks}
+      agents={board.agents}
+      now={now}
+      onBack={openThreads}
+      onOpenTask={openTask}
+      onOpenBrainstorm={openBrainstorm}
+    />
+  ) : route.name === "threads" ? (
+    <ThreadList workspace={workspace} now={now} onOpen={openThread} />
   ) : route.name === "brainstorm" ? (
-    <BrainstormView key={route.id} brainstormId={route.id} agents={board.agents} now={now} onBack={openBrainstorms} onOpenTask={openTask} />
+    <BrainstormView
+      key={route.id}
+      brainstormId={route.id}
+      agents={board.agents}
+      now={now}
+      onBack={openBrainstorms}
+      onOpenTask={openTask}
+      onOpenThread={openThread}
+    />
   ) : route.name === "brainstorms" ? (
     <BrainstormList workspace={workspace} now={now} onOpen={openBrainstorm} onOpenTask={openTask} />
   ) : route.name === "digest" ? (
     <Digest workspace={workspace} now={now} onOpenTask={openTask} />
   ) : (
-    <Board live={board} now={now} workspace={workspace} onOpenTask={openTask} onConnect={() => setConnectOpen(true)} />
+    <Board
+      live={board}
+      now={now}
+      workspace={workspace}
+      onOpenTask={openTask}
+      onOpenThread={openThread}
+      onConnect={() => setConnectOpen(true)}
+    />
   );
 
   return (
@@ -137,6 +205,8 @@ export const App = () => {
             onBoard={openBoard}
             onDigest={openDigest}
             onBrainstorms={openBrainstorms}
+            onThreads={openThreads}
+            onKnowledge={openKnowledge}
             route={route.name}
             onConnect={() => setConnectOpen(true)}
             now={now}

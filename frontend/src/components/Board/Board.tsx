@@ -18,6 +18,7 @@ interface BoardProps {
   now: number;
   workspace?: string;
   onOpenTask: (id: number) => void;
+  onOpenThread: (id: number) => void;
   onConnect: () => void;
 }
 
@@ -29,10 +30,11 @@ const COLUMNS: { status: TaskStatus; label: string; hint: string }[] = [
 ];
 
 const BRANCH_KEY = "lineo.branch";
+const THREAD_KEY = "lineo.thread";
 
 const FEED_TYPES = new Set(["task_created", "task_joined", "task_status", "approval_request", "approval", "message", "note", "plan_edit"]);
 
-export const Board = ({ live, now, workspace, onOpenTask, onConnect }: BoardProps) => {
+export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnect }: BoardProps) => {
   const toast = useToast();
   const [creating, setCreating] = useState(false);
   const [showStopped, setShowStopped] = useState(false);
@@ -52,6 +54,22 @@ export const Board = ({ live, now, workspace, onOpenTask, onConnect }: BoardProp
       /* storage unavailable */
     }
   };
+  const [threadId, setThreadState] = useState<number | undefined>(() => {
+    try {
+      return Number(window.localStorage.getItem(THREAD_KEY)) || undefined;
+    } catch {
+      return undefined;
+    }
+  });
+  const setThread = (value?: number) => {
+    setThreadState(value);
+    try {
+      if (value) window.localStorage.setItem(THREAD_KEY, String(value));
+      else window.localStorage.removeItem(THREAD_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+  };
   const agentsById = useMemo(() => new Map(live.agents.map((a) => [a.id, a])), [live.agents]);
   const tasksById = useMemo(() => new Map(live.tasks.map((t) => [t.id, t])), [live.tasks]);
 
@@ -61,7 +79,18 @@ export const Board = ({ live, now, workspace, onOpenTask, onConnect }: BoardProp
     for (const t of inWorkspace) for (const l of t.labels) if (l.key === "branch") counts.set(l.value, (counts.get(l.value) ?? 0) + 1);
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }, [inWorkspace]);
-  const tasks = inWorkspace.filter((t) => !branch || t.labels.some((l) => l.key === "branch" && l.value === branch));
+  const threadCounts = useMemo(() => {
+    const counts = new Map<number, { title: string; count: number }>();
+    for (const t of inWorkspace)
+      if (t.threadId) counts.set(t.threadId, { title: t.threadTitle ?? `#${t.threadId}`, count: (counts.get(t.threadId)?.count ?? 0) + 1 });
+    return [...counts.entries()].sort((a, b) => b[1].count - a[1].count || a[1].title.localeCompare(b[1].title));
+  }, [inWorkspace]);
+  // a task nobody worked on yet has no branch: it belongs to every branch, so a branch filter keeps it
+  const onBranch = (t: TaskCard) =>
+    !branch || t.labels.some((l) => l.key === "branch" && l.value === branch) || !t.labels.some((l) => l.key === "branch");
+  const tasks = inWorkspace.filter(onBranch).filter((t) => !threadId || t.threadId === threadId);
+  const hidden = inWorkspace.filter((t) => t.status !== "cancelled").length - tasks.filter((t) => t.status !== "cancelled").length;
+  const threadName = threadId ? threadCounts.find(([id]) => id === threadId)?.[1].title ?? `Thread #${threadId}` : undefined;
   const onLabel = async (label: Label) => {
     if (label.key === "branch") setBranch(branch === label.value ? undefined : label.value);
     if (label.key === "session") {
@@ -132,6 +161,64 @@ export const Board = ({ live, now, workspace, onOpenTask, onConnect }: BoardProp
             {live.connected ? "Live" : "Offline"}
           </span>
           <div className="ml-auto flex items-center gap-2">
+            {(threadCounts.length > 0 || threadId) && (
+              <Menu
+                align="right"
+                trigger={({ toggle }) => (
+                  <button
+                    type="button"
+                    onClick={toggle}
+                    className={`btn h-8 border text-xs ${
+                      threadId ? "border-accent/40 bg-accent/10 text-accent-fg" : "border-line/10 bg-surface-2 text-fg-muted hover:bg-surface-3"
+                    }`}
+                  >
+                    <Icon name="thread" size={13} />
+                    <span className="max-w-[160px] truncate">{threadName ?? "All threads"}</span>
+                    <Icon name="chevronDown" size={12} />
+                  </button>
+                )}
+              >
+                {(close) => (
+                  <>
+                    <MenuItem
+                      active={!threadId}
+                      onSelect={() => {
+                        setThread(undefined);
+                        close();
+                      }}
+                    >
+                      All threads
+                    </MenuItem>
+                    {threadCounts.map(([id, { title, count }]) => (
+                      <MenuItem
+                        key={id}
+                        active={threadId === id}
+                        onSelect={() => {
+                          setThread(id);
+                          close();
+                        }}
+                      >
+                        <Icon name="thread" size={13} />
+                        <span className="min-w-0 flex-1 truncate">{title}</span>
+                        <span className="text-2xs tabular-nums text-fg-faint">{count}</span>
+                      </MenuItem>
+                    ))}
+                    {threadId && (
+                      <MenuItem
+                        onSelect={() => {
+                          close();
+                          onOpenThread(threadId);
+                        }}
+                      >
+                        <span className="flex items-center gap-2 text-accent-fg">
+                          <Icon name="chevronRight" size={13} /> Open this thread
+                        </span>
+                      </MenuItem>
+                    )}
+                  </>
+                )}
+              </Menu>
+            )}
             {(branchCounts.length > 0 || branch) && (
               <Menu
                 align="right"
@@ -190,6 +277,22 @@ export const Board = ({ live, now, workspace, onOpenTask, onConnect }: BoardProp
             </button>
           </div>
         </header>
+        {hidden > 0 && (
+          <div className="flex items-center gap-2 border-b border-line/[0.06] bg-line/[0.02] px-6 py-1.5 text-xs text-fg-subtle">
+            <Icon name="alert" size={12} />
+            {hidden} task{hidden === 1 ? "" : "s"} hidden by the {[branch && `branch “${branch}”`, threadId && `thread “${threadName}”`].filter(Boolean).join(" and ")} filter
+            <button
+              type="button"
+              className="ml-1 text-accent-fg hover:underline"
+              onClick={() => {
+                setBranch(undefined);
+                setThread(undefined);
+              }}
+            >
+              Show all
+            </button>
+          </div>
+        )}
 
         {live.loading ? (
           <div className="grid flex-1 grid-cols-3 gap-4 p-6">
@@ -259,6 +362,7 @@ export const Board = ({ live, now, workspace, onOpenTask, onConnect }: BoardProp
                           onOpen={() => onOpenTask(task.id)}
                           onAction={(action) => act(task, action)}
                           onLabel={onLabel}
+                          onThread={(id) => setThread(threadId === id ? undefined : id)}
                         />
                       ))}
                       {items.length === 0 && (

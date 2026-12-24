@@ -12,7 +12,9 @@ interface SidebarProps {
   onBoard: () => void;
   onDigest: () => void;
   onBrainstorms: () => void;
-  route: "board" | "digest" | "task" | "brainstorms" | "brainstorm";
+  onThreads: () => void;
+  onKnowledge: () => void;
+  route: "board" | "digest" | "task" | "brainstorms" | "brainstorm" | "threads" | "thread" | "knowledge" | "page";
   onConnect: () => void;
   now: number;
 }
@@ -26,6 +28,8 @@ export const Sidebar = ({
   onBoard,
   onDigest,
   onBrainstorms,
+  onThreads,
+  onKnowledge,
   route,
   onConnect,
   now,
@@ -70,6 +74,18 @@ export const Sidebar = ({
           count={open()}
         />
         <Item
+          active={route === "threads" || route === "thread"}
+          onClick={onThreads}
+          icon={<Icon name="thread" size={15} />}
+          label="Threads"
+        />
+        <Item
+          active={route === "knowledge" || route === "page"}
+          onClick={onKnowledge}
+          icon={<Icon name="book" size={15} />}
+          label="Knowledge"
+        />
+        <Item
           active={route === "brainstorms" || route === "brainstorm"}
           onClick={onBrainstorms}
           icon={<Icon name="brain" size={15} />}
@@ -106,7 +122,7 @@ export const Sidebar = ({
             active={workspace === ws}
             onClick={() => {
               onWorkspace(ws);
-              if (route === "task" || route === "brainstorm") onBoard();
+              if (route === "task" || route === "brainstorm" || route === "thread" || route === "page") onBoard();
             }}
             icon={<Icon name="folder" size={15} />}
             label={ws}
