@@ -11,6 +11,7 @@ import type {
   Task,
   TaskCard,
   TaskTiming,
+  TaskUsage,
   Thread,
   ThreadDetail,
   ThreadNote,
@@ -76,6 +77,18 @@ const toCard = (d: any): TaskCard => ({
   workSeconds: d.work_seconds ?? 0,
   agentSeconds: d.agent_seconds ?? 0,
   threadTitle: opt(d.thread_title),
+  tokens: d.tokens ? toTokens(d.tokens) : undefined,
+});
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const toTokens = (t: any) => ({
+  input: t?.input ?? 0,
+  output: t?.output ?? 0,
+  cacheRead: t?.cache_read ?? 0,
+  cacheWrite: t?.cache_write ?? 0,
+  reasoning: t?.reasoning ?? 0,
+  lineoIn: t?.lineo_in ?? 0,
+  lineoOut: t?.lineo_out ?? 0,
 });
 
 export const toActivity = (d: any): Activity => ({
@@ -460,4 +473,20 @@ export const fetchTaskPages = async (taskId: number) => (await request<unknown[]
 export const pageMarkdownUrl = (id: number) => `${API_BASE}/knowledge/${id}/markdown`;
 export const exportPagesUrl = (workspace?: string) =>
   `${API_BASE}/knowledge/export.md${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ""}`;
+
+// Tokens
+export const fetchTaskUsage = async (taskId: number): Promise<TaskUsage> => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const d = await request<any>(`/tasks/${taskId}/usage`);
+  return {
+    total: toTokens(d.total),
+    outsideActivities: d.outside_activities ? toTokens(d.outside_activities) : undefined,
+    perActivity: Object.fromEntries(Object.entries(d.per_activity ?? {}).map(([k, v]) => [Number(k), toTokens(v)])),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    perAgent: (d.per_agent ?? []).map((a: any) => ({ ...toTokens(a), agentId: opt(a.agent_id), name: a.name })),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    perModel: (d.per_model ?? []).map((m: any) => ({ ...toTokens(m), model: m.model })),
+    lineo: d.lineo ?? {},
+  };
+};
 

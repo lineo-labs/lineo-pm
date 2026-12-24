@@ -4,6 +4,7 @@ import { Avatar } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
 import { LabelChips } from "../ui/LabelChips";
 import { TaskStatusIcon } from "../ui/StatusIcon";
+import { TokenChip } from "../ui/TokenChip";
 
 interface TaskCardViewProps {
   task: TaskCard;
@@ -105,9 +106,11 @@ export const TaskCardView = ({ task, agents, now, onOpen, onAction, onLabel, onT
           ))}
         </div>
         {members.length > 4 && <span className="text-2xs text-fg-subtle">+{members.length - 4}</span>}
+        <span className="ml-auto" />
+        <TokenChip tokens={task.tokens} compact />
         {task.workSeconds > 0 && (
           <span
-            className="ml-auto inline-flex items-center gap-1 text-2xs tabular-nums text-fg-subtle"
+            className="inline-flex items-center gap-1 text-2xs tabular-nums text-fg-subtle"
             title={`Working time ${formatSeconds(task.workSeconds)} · elapsed ${formatSeconds(task.elapsedSeconds)}${
               task.agentSeconds > task.workSeconds ? ` · agent time ${formatSeconds(task.agentSeconds)}` : ""
             }`}
@@ -116,7 +119,7 @@ export const TaskCardView = ({ task, agents, now, onOpen, onAction, onLabel, onT
             {formatSeconds(task.workSeconds)}
           </span>
         )}
-        <span className={`${task.workSeconds > 0 ? "" : "ml-auto "}text-2xs text-fg-faint`}>{timeAgo(task.updatedAt, now)}</span>
+        <span className="text-2xs text-fg-faint">{timeAgo(task.updatedAt, now)}</span>
       </div>
 
       {open && (

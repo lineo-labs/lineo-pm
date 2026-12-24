@@ -7,7 +7,8 @@
 //  - `model`: the model of the latest assistant message in the transcript;
 //  - `transcript`: what the agent wrote and reasoned since the last call, read incrementally
 //    from `transcript_path` (or `agent_transcript_path` for a finished subagent),
-//    each entry with its transcript `ts` and `uuid`.
+//    each entry with its transcript `ts` and `uuid`;
+//  - `usage`: the tokens of each reply read (input, output, cache read/write, reasoning), by message id.
 //
 // Env: LINEO_URL (default http://localhost:8000), LINEO_TOKEN (if the server requires it).
 // Never fails the agent: on any error it prints nothing and exits 0.
@@ -81,6 +82,7 @@ const newTranscriptEntries = (path) => {
   writeFileSync(stateFile, String(start + Buffer.byteLength(text.slice(0, lastNewline + 1))));
 
   const entries = [];
+  const usage = [];
   let model;
   for (const line of text.slice(0, lastNewline).split("\n")) {
     let record;
@@ -92,6 +94,16 @@ const newTranscriptEntries = (path) => {
     const message = record?.message;
     if (record?.type !== "assistant" || !Array.isArray(message?.content)) continue;
     if (typeof message.model === "string" && !message.model.startsWith("<")) model = message.model;
+    // tokens of this reply (repeated on each of its records: Lineo keeps one per message id)
+    const u = message.usage;
+    if (u && message.id) {
+      usage.push({
+        id: message.id, model: message.model, ts: record.timestamp,
+        input: u.input_tokens ?? 0, output: u.output_tokens ?? 0,
+        cache_read: u.cache_read_input_tokens ?? 0, cache_write: u.cache_creation_input_tokens ?? 0,
+        reasoning: u.output_tokens_details?.thinking_tokens ?? 0,
+      });
+    }
     // when it was written and which transcript message it is: Lineo files it under the activity of that moment
     const meta = { ts: record.timestamp, uuid: record.uuid };
     for (const block of message.content) {
@@ -99,7 +111,7 @@ const newTranscriptEntries = (path) => {
       else if (block?.type === "text" && block.text) entries.push({ kind: "text", text: block.text, ...meta });
     }
   }
-  return { entries, model };
+  return { entries, model, usage };
 };
 
 try {
@@ -113,8 +125,9 @@ try {
     // inside a subagent, hooks carry the master transcript: only read the subagent's at its stop
     const path = event === "SubagentStop" ? payload.agent_transcript_path : payload.agent_id ? null : payload.transcript_path;
     try {
-      const { entries, model } = newTranscriptEntries(path);
+      const { entries, model, usage } = newTranscriptEntries(path);
       if (entries.length) payload.transcript = entries;
+      if (usage?.length) payload.usage = usage;
       if (model && !payload.model) payload.model = model;
     } catch {
       /* transcript unreadable: send the event anyway */

@@ -71,3 +71,12 @@ Each card shows the workspace, who created the task (you or an agent), the activ
 ## Versions
 
 Every change to a task or its activities bumps the task **version**. Lineo remembers which version each agent has seen, so it can tell an agent exactly what changed since then — see [Steering](/concepts/steering).
+
+## Tokens
+
+Every card, task and activity shows the **tokens** it cost: output and fresh input (input plus what was written to the prompt cache). The tooltip adds what was read back from the cache — the context re-read at each turn, cheap — the reasoning tokens, and the split by model.
+
+They come from the agents' own replies: the Claude Code hook script reads each reply's usage from the transcript, the opencode plugin the tokens of each finished message. A reply is counted once, under the task and the activity in progress when it was written; replies outside tasks count toward their brainstorm.
+
+**Lineo's share** is what Lineo itself adds: the context it injects (session start, notices), the results of its tools, and what agents write to them — estimated from the text (about four characters a token). The task shows it as a percentage of the tokens added (`Lineo 4%`), and `GET /api/tasks/{id}/usage` breaks it down by tool, so you can see what to trim. No cost is estimated.
+

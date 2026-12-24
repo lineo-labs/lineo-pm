@@ -35,6 +35,7 @@ All endpoints are under `/api`. Interactive docs (OpenAPI) are at `http://localh
 | `GET` | `/tasks/{id}/agents` | Agents on the task or that worked on it |
 | `GET` | `/tasks/{id}/events?after_id=&limit=&activity_id=` | Task feed; `activity_id` narrows it to one activity (reasoning, text, tools, notes) |
 | `GET` | `/tasks/{id}/sessions` | The client sessions that worked on the task: the one that started it (`started_it`), then those that resumed it — client, first/last time, messages |
+| `GET` | `/tasks/{id}/usage` | Tokens of the task: `total`, `outside_activities`, `per_activity`, `per_agent`, `per_model` and Lineo's share by tool or kind (`lineo`); board cards carry `tokens` |
 | `GET` | `/tasks/{id}/conversation?activity_id=&thinking=` | The session conversation behind the task: requests (`prompt`) and replies (`said`, `thinking` if asked), oldest first |
 | `GET` | `/tasks/{id}/conversation.md?activity_id=&thinking=` | The same as readable text |
 | `GET` | `/brainstorms?workspace=&q=&since=&include_untitled=` | Brainstorms with notes, message count and the tasks that came out of them, newest first |

@@ -70,10 +70,22 @@ export const LineoPlugin = async ({ client, directory, worktree, $ }) => {
         if (out.context) await inject(info.id, out.context);
       }
 
-      // the model each session runs on
+      // the model each session runs on, and the tokens of each finished reply
       if (event.type === "message.updated") {
         const info = event.properties?.info;
         if (info?.role === "assistant" && info.sessionID && info.modelID) models.set(info.sessionID, info.modelID);
+        const tokens = info?.tokens;
+        if (info?.role === "assistant" && info.time?.completed && tokens) {
+          await send("Transcript", {
+            session_id: info.sessionID,
+            parent_session_id: parents.get(info.sessionID),
+            usage: [{
+              id: info.id, model: info.modelID, ts: new Date(info.time.completed).toISOString(),
+              input: tokens.input ?? 0, output: tokens.output ?? 0, reasoning: tokens.reasoning ?? 0,
+              cache_read: tokens.cache?.read ?? 0, cache_write: tokens.cache?.write ?? 0,
+            }],
+          });
+        }
       }
 
       // finished reasoning / text parts: what the agent thought and said

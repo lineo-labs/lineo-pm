@@ -23,6 +23,7 @@ title: Hooks & Setup
 | `tool_name`, `tool_input` | Tool call (`TodoWrite` / `todowrite` input is stored as the to-do list; the first file edit without a task triggers a reminder) |
 | `stop_hook_active` | `Stop`: the agent was already asked to continue once. An agent with a blocked activity, or that messaged the human after the last request, is never held |
 | `transcript` | `[{kind: "thinking" \| "text", text, ts?, uuid?}]` — reasoning and text; with `ts` (ISO, when it was written) it is filed under the activity in progress at that time, otherwise under the current one; `uuid` is the transcript message id |
+| `usage` | `[{id, model?, ts?, input, output, cache_read, cache_write, reasoning}]` — tokens of each agent reply (one per message `id`: repeats replace, never add), filed under the task / activity of `ts` |
 
 ### Answers
 

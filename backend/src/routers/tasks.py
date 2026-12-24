@@ -22,7 +22,7 @@ from src.schemas.task import (
     TaskTiming,
     TaskUpdate,
 )
-from src.services import brainstorm_service, plan_service, thread_service
+from src.services import brainstorm_service, plan_service, thread_service, usage_service
 
 router = APIRouter(tags=["tasks"])
 
@@ -41,6 +41,7 @@ def _cards(db: Session, tasks: list[Task]) -> list[TaskCard]:
     timing = plan_service.task_timing(db, ids)
     thread_ids = {t.thread_id for t in tasks if t.thread_id}
     thread_titles = dict(db.query(Thread.id, Thread.title).filter(Thread.id.in_(thread_ids)).all()) if thread_ids else {}
+    tokens = usage_service.totals(db, ids)
     cards = []
     for task in tasks:
         own = [a for a in activities if a.task_id == task.id]
@@ -57,6 +58,7 @@ def _cards(db: Session, tasks: list[Task]) -> list[TaskCard]:
             work_seconds=round(timing.get(task.id, {}).get("work", 0)),
             agent_seconds=round(timing.get(task.id, {}).get("agent", 0)),
             thread_title=thread_titles.get(task.thread_id),
+            tokens=tokens.get(task.id),
         ))
     return cards
 
@@ -231,6 +233,17 @@ def list_events(task_id: int, after_id: int = Query(0, ge=0), limit: int = Query
                 activity_id: int | None = None, db: Session = Depends(get_db)):
     """Task activity feed, newest first; `activity_id` narrows it to one activity."""
     return _events(db, task_id, after_id, limit, activity_id)
+
+
+@router.get("/tasks/{task_id}/usage")
+def task_usage(task_id: int, db: Session = Depends(get_db)):
+    """Tokens the task cost: total, per activity, per agent and model, and Lineo's share.
+
+    `lineo_in` is context Lineo added (session start, notices, tool results), `lineo_out` what agents
+    wrote to its tools — both estimated from the text.
+    """
+    plan_service.get_task(db, task_id)
+    return usage_service.breakdown(db, task_id)
 
 
 @router.get("/tasks/{task_id}/sessions", response_model=list[SessionOut])

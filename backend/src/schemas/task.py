@@ -81,6 +81,7 @@ class TaskCard(TaskOut):
     work_seconds: int = 0
     agent_seconds: int = 0
     thread_title: Optional[str] = None
+    tokens: Optional[dict] = None  # input, output, cache_read, cache_write, reasoning, lineo_in, lineo_out
 
 
 class TaskTiming(BaseModel):

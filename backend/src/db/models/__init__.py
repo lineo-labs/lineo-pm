@@ -10,5 +10,6 @@ from src.db.models.message import Message
 from src.db.models.task import Task
 from src.db.models.task_label import TaskLabel
 from src.db.models.thread import Thread, ThreadBrainstorm, ThreadNote
+from src.db.models.usage import LineoTraffic, TokenUsage
 
-__all__ = ["Base", "Activity", "Agent", "AgentEvent", "Brainstorm", "BrainstormNote", "KnowledgePage", "Message", "PageItem", "PageRevision", "Task", "TaskLabel", "Thread", "ThreadBrainstorm", "ThreadNote"]
+__all__ = ["Base", "Activity", "Agent", "AgentEvent", "Brainstorm", "BrainstormNote", "KnowledgePage", "Message", "PageItem", "PageRevision", "Task", "TaskLabel", "Thread", "ThreadBrainstorm", "ThreadNote", "TokenUsage", "LineoTraffic"]

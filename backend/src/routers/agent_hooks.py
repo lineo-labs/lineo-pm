@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from src.db.models import Activity, Agent, AgentEvent, Task
 from src.db.database import get_db
 from src.security import require_token
-from src.services import brainstorm_service, plan_service, thread_service
+from src.services import brainstorm_service, plan_service, thread_service, usage_service
 
 router = APIRouter(prefix="/agent-hooks", tags=["agent-hooks"], dependencies=[Depends(require_token)])
 
@@ -114,7 +114,23 @@ def _context_for(db: Session, agent: Agent, with_status: bool = False) -> str:
 
 @router.post("/{client}/{event}")
 def handle_hook(client: str, event: str, payload: dict, db: Session = Depends(get_db)):
-    """Record a hook event and return the hook output for the client."""
+    """Record a hook event and return the hook output for the client.
+
+    What the answer puts into the agent's context is measured as Lineo's share of the tokens.
+    """
+    output = _handle(client, event, payload, db)
+    text = usage_service.hook_text(output)
+    if text:
+        try:
+            agent = db.query(Agent).filter(Agent.key == _keys(payload)[0]).first()
+            kind = "session_start" if (payload.get("hook_event_name") or event) in ("SessionStart", "SubagentStart") else "notice"
+            usage_service.track(db, agent, "in", kind, text)
+        except Exception:
+            db.rollback()
+    return output
+
+
+def _handle(client: str, event: str, payload: dict, db: Session) -> dict:
     event = payload.get("hook_event_name") or event
     key, parent_key = _keys(payload)
     name = payload.get("agent_type") or payload.get("agent_name")
@@ -124,9 +140,15 @@ def handle_hook(client: str, event: str, payload: dict, db: Session = Depends(ge
         workspace=_workspace(payload), branch=_text(payload.get("branch")), model=_text(payload.get("model")),
     )
 
-    if payload.get("transcript"):
+    if payload.get("transcript") or payload.get("usage"):
         home = brainstorm_service.conversation_home(db, agent)
-        plan_service.add_transcript(db, agent, payload["transcript"], brainstorm_id=home.id if home else None)
+        if payload.get("transcript"):
+            plan_service.add_transcript(db, agent, payload["transcript"], brainstorm_id=home.id if home else None)
+        if payload.get("usage"):
+            try:
+                usage_service.add_usage(db, agent, payload["usage"], brainstorm_id=home.id if home else None)
+            except Exception:  # counting tokens must never cost the agent its notices or holds
+                db.rollback()
 
     context: str | None = None
     if event == "SessionStart":

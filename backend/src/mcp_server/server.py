@@ -9,6 +9,8 @@ follow mid-run edits.
 
 from __future__ import annotations
 
+import functools
+import inspect
 import time
 import uuid
 from collections.abc import Callable
@@ -24,7 +26,7 @@ from sqlalchemy.orm import Session
 from src.db.database import SessionLocal
 from src.db.models import Agent
 from src.security import token_ok
-from src.services import brainstorm_service, knowledge_service, plan_service, thread_service
+from src.services import brainstorm_service, knowledge_service, plan_service, thread_service, usage_service
 from src.setup import setup
 
 INSTRUCTIONS = """Lineo is the board where a human watches and steers you and your subagents.
@@ -42,6 +44,49 @@ Lineo is also your memory: log_progress while you work, my_status to recall wher
 mcp = MCPServer("lineo", instructions=INSTRUCTIONS)
 
 T = TypeVar("T")
+
+
+def _track(name: str, arguments: dict, result) -> None:
+    """Lineo's share of the tokens: what the agent wrote to the tool and what it read back."""
+    key = arguments.get("agent_key")
+    if not key or not isinstance(result, str):
+        return
+    db = SessionLocal()
+    try:
+        agent = db.query(Agent).filter(Agent.key == key).first()
+        usage_service.track_tool(db, agent, name, arguments, result)
+    except Exception:  # measuring must never break a tool
+        db.rollback()
+    finally:
+        db.close()
+
+
+def lineo_tool(fn):
+    """Register an MCP tool whose calls are measured (arguments and result, as estimated tokens)."""
+    signature = inspect.signature(fn)
+
+    def arguments(args, kwargs) -> dict:
+        try:
+            return dict(signature.bind_partial(*args, **kwargs).arguments)
+        except TypeError:
+            return dict(kwargs)
+
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def measured_async(*args, **kwargs):
+            result = await fn(*args, **kwargs)
+            _track(fn.__name__, arguments(args, kwargs), result)
+            return result
+
+        return mcp.tool()(measured_async)
+
+    @functools.wraps(fn)
+    def measured(*args, **kwargs):
+        result = fn(*args, **kwargs)
+        _track(fn.__name__, arguments(args, kwargs), result)
+        return result
+
+    return mcp.tool()(measured)
 
 
 def _run(fn: Callable[[Session], T]) -> T:
@@ -92,7 +137,7 @@ class NewActivity(BaseModel):
 
 # --------------------------------------------------------------------------- identity and board
 
-@mcp.tool()
+@lineo_tool
 def register_agent(
     name: str = "agent",
     kind: str = "claude",
@@ -112,7 +157,7 @@ def register_agent(
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def list_tasks(
     agent_key: str,
     status: str = "open",
@@ -144,7 +189,7 @@ def list_tasks(
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def start_task(agent_key: str, title: str, description: str | None = None,
                activities: list[NewActivity] | None = None, claim_first: bool = True, force: bool = False,
                brainstorm_id: int | None = None, thread_id: int | None = None) -> str:
@@ -201,7 +246,7 @@ def start_task(agent_key: str, title: str, description: str | None = None,
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def join_task(agent_key: str, task_id: int) -> str:
     """Work on an existing task from the board: one the human wrote, one to resume from another session,
     or a finished one to extend (it is reopened; tasks stopped by the human stay closed).
@@ -224,7 +269,7 @@ def join_task(agent_key: str, task_id: int) -> str:
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def get_task(agent_key: str, task_id: int | None = None) -> str:
     """Show a task with all its activities, status and owners (yours by default)."""
 
@@ -249,7 +294,7 @@ def get_task(agent_key: str, task_id: int | None = None) -> str:
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def finish_task(agent_key: str, summary: str, force: bool = False) -> str:
     """Mark your task as done with a summary for the human (your in-progress activities are completed with it).
 
@@ -278,7 +323,7 @@ def finish_task(agent_key: str, summary: str, force: bool = False) -> str:
 
 # --------------------------------------------------------------------------- activities
 
-@mcp.tool()
+@lineo_tool
 def next_activity(agent_key: str) -> str:
     """The first activity of your task that is still todo and unclaimed (not claimed for you)."""
 
@@ -292,7 +337,7 @@ def next_activity(agent_key: str) -> str:
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def claim_activity(agent_key: str, activity_id: int) -> str:
     """Take ownership of an activity and mark it in progress. Fails if another agent owns it."""
 
@@ -311,7 +356,7 @@ def claim_activity(agent_key: str, activity_id: int) -> str:
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def update_activity(agent_key: str, activity_id: int, status: str | None = None, note: str | None = None) -> str:
     """Report on an activity: set status (todo, in_progress, blocked, done) and/or leave a note."""
 
@@ -331,7 +376,7 @@ def update_activity(agent_key: str, activity_id: int, status: str | None = None,
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def complete_activity(agent_key: str, activity_id: int, result: str) -> str:
     """Mark an activity as done with a short summary of the outcome."""
 
@@ -347,7 +392,7 @@ def complete_activity(agent_key: str, activity_id: int, result: str) -> str:
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def add_activities(agent_key: str, activities: list[NewActivity], after_activity_id: int | None = None) -> str:
     """Add activities to your task, in order, after `after_activity_id` (or at the end)."""
 
@@ -365,7 +410,7 @@ def add_activities(agent_key: str, activities: list[NewActivity], after_activity
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def remove_activity(agent_key: str, activity_id: int, reason: str) -> str:
     """Remove an activity of your task that is no longer needed; the reason is shown to the human."""
 
@@ -382,7 +427,7 @@ def remove_activity(agent_key: str, activity_id: int, reason: str) -> str:
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def get_activity(agent_key: str, activity_id: int) -> str:
     """Details of an activity: instructions, the notes agents left on it and its result."""
 
@@ -395,7 +440,7 @@ def get_activity(agent_key: str, activity_id: int) -> str:
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def get_conversation(agent_key: str, task_id: int | None = None, activity_id: int | None = None,
                      thinking: bool = False) -> str:
     """The session conversation behind a task or one of its activities: the human's requests and the
@@ -421,7 +466,7 @@ class NewNote(BaseModel):
     text: str = Field(..., min_length=1)
 
 
-@mcp.tool()
+@lineo_tool
 def note_ideas(agent_key: str, notes: list[NewNote] | None = None, title: str | None = None,
                summary: str | None = None, resolve: list[int] | None = None, supersede: list[int] | None = None,
                brainstorm_id: int | None = None) -> str:
@@ -442,7 +487,7 @@ def note_ideas(agent_key: str, notes: list[NewNote] | None = None, title: str | 
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def list_brainstorms(agent_key: str, query: str | None = None, workspace: str | None = None,
                      since: str | None = None) -> str:
     """Earlier brainstorms (conversations outside tasks) with their first notes, newest first.
@@ -458,7 +503,7 @@ def list_brainstorms(agent_key: str, query: str | None = None, workspace: str | 
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def get_brainstorm(agent_key: str, brainstorm_id: int | None = None, conversation: bool = False,
                    thinking: bool = False) -> str:
     """A brainstorm's notes and the tasks that came out of it (your current one by default);
@@ -481,7 +526,7 @@ class NewThreadNote(BaseModel):
     text: str = Field(..., min_length=1)
 
 
-@mcp.tool()
+@lineo_tool
 def start_thread(agent_key: str, title: str, goal: str | None = None, task_ids: list[int] | None = None,
                  brainstorm_id: int | None = None, planned: list[NewActivity] | None = None) -> str:
     """Open a THREAD: a line of work toward a goal that spans several tasks (e.g. "make Lineo a memory").
@@ -498,7 +543,7 @@ def start_thread(agent_key: str, title: str, goal: str | None = None, task_ids: 
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def list_threads(agent_key: str, query: str | None = None, status: str = "active,paused",
                  workspace: str | None = None) -> str:
     """Threads (lines of work) of your workspace with their progress; `query` finds the ones about a topic,
@@ -514,7 +559,7 @@ def list_threads(agent_key: str, query: str | None = None, status: str = "active
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def get_thread(agent_key: str, thread_id: int | None = None) -> str:
     """A thread: goal, where we are, its tasks (done, in progress, planned), open questions, decisions,
     the brainstorms that feed it. Defaults to the thread of your task."""
@@ -532,7 +577,7 @@ def get_thread(agent_key: str, thread_id: int | None = None) -> str:
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def update_thread(agent_key: str, thread_id: int | None = None, summary: str | None = None,
                   goal: str | None = None, status: str | None = None, title: str | None = None,
                   notes: list[NewThreadNote] | None = None) -> str:
@@ -557,7 +602,7 @@ def update_thread(agent_key: str, thread_id: int | None = None, summary: str | N
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def set_thread(agent_key: str, thread_id: int | None, task_id: int | None = None) -> str:
     """Put a task (yours by default) on a thread — you get the thread's context; thread_id=None takes it off."""
 
@@ -574,7 +619,7 @@ def set_thread(agent_key: str, thread_id: int | None, task_id: int | None = None
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def plan_tasks(agent_key: str, tasks: list[NewActivity], thread_id: int | None = None) -> str:
     """Add planned tasks (still to do, nobody on them yet) at the end of a thread's line (your task's by default)."""
 
@@ -596,7 +641,7 @@ class NewPageItem(BaseModel):
     text: str = Field(..., min_length=1)
 
 
-@mcp.tool()
+@lineo_tool
 def search_pages(agent_key: str, query: str | None = None, workspace: str | None = None) -> str:
     """KNOWLEDGE PAGES: what the project knows, by topic (a component, a concept, a choice). Find the
     ones about `query` (all pages without it); workspace '*' for all."""
@@ -610,7 +655,7 @@ def search_pages(agent_key: str, query: str | None = None, workspace: str | None
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def get_page(agent_key: str, page_id: int) -> str:
     """A knowledge page: what it is, how it works, decisions with their why, pitfalls, where it lives in
     the code, open questions — with item ids and the tasks they come from."""
@@ -623,7 +668,7 @@ def get_page(agent_key: str, page_id: int) -> str:
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def update_page(agent_key: str, page_id: int | None = None, title: str | None = None, what: str | None = None,
                 how: str | None = None, add: list[NewPageItem] | None = None, resolve: list[int] | None = None,
                 remove: list[int] | None = None, change: str | None = None, brainstorm_id: int | None = None) -> str:
@@ -642,7 +687,7 @@ def update_page(agent_key: str, page_id: int | None = None, title: str | None = 
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def export_pages(agent_key: str, page_id: int | None = None, workspace: str | None = None) -> str:
     """Knowledge pages as Markdown (one page, or all of the workspace) — e.g. to write them into the
     repository (docs/knowledge/<slug>.md) when the human asks."""
@@ -660,7 +705,7 @@ def export_pages(agent_key: str, page_id: int | None = None, workspace: str | No
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def link_brainstorm(agent_key: str, brainstorm_id: int | None, task_id: int | None = None) -> str:
     """Link a task (yours by default) to the brainstorm it came out of, when the human tells you which one;
     brainstorm_id=None unlinks it."""
@@ -680,7 +725,7 @@ def link_brainstorm(agent_key: str, brainstorm_id: int | None, task_id: int | No
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def join_brainstorm(agent_key: str, brainstorm_id: int) -> str:
     """Resume an earlier brainstorm ("let's pick up the discussion on X"): you get its notes, and the
     conversation from now on (outside tasks) is added to it."""
@@ -693,7 +738,7 @@ def join_brainstorm(agent_key: str, brainstorm_id: int) -> str:
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def log_progress(agent_key: str, note: str, activity_id: int | None = None) -> str:
     """Write a short progress note on your current activity (what you did, what's next, caveats).
 
@@ -715,7 +760,7 @@ def log_progress(agent_key: str, note: str, activity_id: int | None = None) -> s
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def my_status(agent_key: str) -> str:
     """Where you are: your task, current activity with its notes, holds, completed work, your to-do list."""
 
@@ -734,7 +779,7 @@ def my_status(agent_key: str) -> str:
 WAIT_SLICE_SECONDS = 240
 
 
-@mcp.tool()
+@lineo_tool
 async def wait_for_human(agent_key: str, activity_id: int | None = None) -> str:
     """Wait while the human holds you: a paused task, or a CHECKPOINT activity you claimed (pass its id).
 
@@ -786,7 +831,7 @@ async def wait_for_human(agent_key: str, activity_id: int | None = None) -> str:
 
 # --------------------------------------------------------------------------- coordination
 
-@mcp.tool()
+@lineo_tool
 def send_message(agent_key: str, body: str, to_agent_key: str | None = None, activity_id: int | None = None) -> str:
     """Message the human and the other agents on your task, or one agent (`to_agent_key`)."""
 
@@ -804,7 +849,7 @@ def send_message(agent_key: str, body: str, to_agent_key: str | None = None, act
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def read_messages(agent_key: str) -> str:
     """Read your unread messages (from the human and the other agents) and any task changes."""
 
@@ -815,7 +860,7 @@ def read_messages(agent_key: str) -> str:
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def list_agents(agent_key: str) -> str:
     """List the agents on your task, with their keys and current activity."""
 
@@ -835,7 +880,7 @@ def list_agents(agent_key: str) -> str:
     return _run(op)
 
 
-@mcp.tool()
+@lineo_tool
 def get_changes(agent_key: str, since_version: int) -> str:
     """List what changed in your task's activities after `since_version`."""
 

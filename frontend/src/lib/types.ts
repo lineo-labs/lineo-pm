@@ -37,6 +37,30 @@ export interface TaskCard extends Task {
   waitingApproval: number;
   agentIds: number[];
   threadTitle?: string;
+  tokens?: TokenCounts;
+}
+
+/** Tokens spent (fresh input, output, prompt cache) and Lineo's share of them (estimated). */
+export interface TokenCounts {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  reasoning: number;
+  /** Context Lineo added: session start, notices, results of its tools. */
+  lineoIn: number;
+  /** What agents wrote to Lineo's tools. */
+  lineoOut: number;
+}
+
+export interface TaskUsage {
+  total: TokenCounts;
+  outsideActivities?: TokenCounts;
+  perActivity: Record<number, TokenCounts>;
+  perAgent: (TokenCounts & { agentId?: number; name: string })[];
+  perModel: (TokenCounts & { model: string })[];
+  /** Lineo's share by tool or kind (session_start, notice). */
+  lineo: Record<string, { in: number; out: number }>;
 }
 
 export interface Activity {

@@ -7,6 +7,7 @@ import {
   fetchBrainstorms,
   fetchTaskSessions,
   fetchTaskPages,
+  fetchTaskUsage,
   createThread,
   fetchThread,
   fetchThreads,
@@ -16,12 +17,13 @@ import {
 } from "../../lib/api";
 import { TASK_STATUS_LABEL, formatSeconds, isLive, isTyping, timeAgo } from "../../lib/format";
 import { useTaskLive } from "../../lib/useLive";
-import type { Brainstorm, KnowledgePage, Task, Thread, ThreadDetail, WorkSession } from "../../lib/types";
+import type { Brainstorm, KnowledgePage, Task, TaskUsage, Thread, ThreadDetail, WorkSession } from "../../lib/types";
 import { Avatar } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
 import { LabelChips } from "../ui/LabelChips";
 import { Menu, MenuItem } from "../ui/Menu";
 import { SessionChips } from "../ui/SessionChip";
+import { TokenChip } from "../ui/TokenChip";
 import { TaskStatusIcon } from "../ui/StatusIcon";
 import { useToast } from "../ui/Toast";
 import { ActivityDrawer } from "./ActivityDrawer";
@@ -60,9 +62,22 @@ export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask, onOpenBra
   const [tab, setTab] = useState<Tab>("activities");
   const [addSignal, setAddSignal] = useState(0);
   const [merging, setMerging] = useState(false);
+  const [usage, setUsage] = useState<TaskUsage | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
   const { task, activities, agents } = live;
+
+  // tokens move with every reply: refresh with the task and every 20 s
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => fetchTaskUsage(taskId).then((u) => !cancelled && setUsage(u)).catch(() => undefined);
+    load();
+    const id = window.setInterval(load, 20000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [taskId, task?.version]);
   const waiting = activities.filter((a) => a.approvalStatus === "pending");
 
   useEffect(() => {
@@ -256,6 +271,18 @@ export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask, onOpenBra
             </span>
           )}
           <span className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-faint">
+            {usage && (
+              <TokenChip
+                tokens={usage.total}
+                showLineo
+                extra={[
+                  ...usage.perModel.map((m) => `${m.model}: ${m.output.toLocaleString()} out`),
+                  ...Object.entries(usage.lineo)
+                    .slice(0, 6)
+                    .map(([name, v]) => `Lineo · ${name}: ${(v.in + v.out).toLocaleString()}`),
+                ]}
+              />
+            )}
             <LabelChips labels={task.labels} keys={["branch", "model", "client"]} max={10} />
             {task.createdBy === "agent" ? "Started by an agent" : "Written by you"} · updated {timeAgo(task.updatedAt, now)}
           </span>
@@ -388,6 +415,7 @@ export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask, onOpenBra
                 onOpenActivity={setOpenActivityId}
                 onError={onError}
                 onRefresh={live.refresh}
+                tokens={usage?.perActivity}
               />
             ) : (
               <Timeline agents={agents} activities={activities} events={live.events} now={now} onOpenActivity={setOpenActivityId} />

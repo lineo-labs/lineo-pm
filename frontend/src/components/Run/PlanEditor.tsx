@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 
 import { createActivity, deleteActivity, reorderActivities, updateActivity } from "../../lib/api";
 import { STATUS_LABEL, STATUS_TEXT, duration } from "../../lib/format";
-import type { Activity, ActivityStatus, Agent } from "../../lib/types";
+import type { Activity, ActivityStatus, Agent, TokenCounts } from "../../lib/types";
 import { Avatar } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
+import { TokenChip } from "../ui/TokenChip";
 import { Menu, MenuItem } from "../ui/Menu";
 import { StatusIcon } from "../ui/StatusIcon";
 
@@ -19,6 +20,8 @@ interface PlanEditorProps {
   onOpenActivity: (id: number) => void;
   onError: (message: string) => void;
   onRefresh: () => Promise<void>;
+  /** Tokens per activity id. */
+  tokens?: Record<number, TokenCounts>;
 }
 
 const STATUSES: ActivityStatus[] = ["todo", "in_progress", "blocked", "done"];
@@ -34,6 +37,7 @@ export const PlanEditor = ({
   onOpenActivity,
   onError,
   onRefresh,
+  tokens,
 }: PlanEditorProps) => {
   const byId = new Map(agents.map((a) => [a.id, a]));
   const [dragId, setDragId] = useState<number | null>(null);
@@ -215,6 +219,12 @@ export const PlanEditor = ({
                               · {duration(task.actualStart, task.actualEnd ?? new Date(now))}
                             </span>
                           )}
+                          <TokenChip tokens={tokens?.[task.id]} showLineo />
+                        </div>
+                      )}
+                      {!owner && tokens?.[task.id] && (
+                        <div className="mt-1.5">
+                          <TokenChip tokens={tokens[task.id]} showLineo />
                         </div>
                       )}
                       {task.result && (
