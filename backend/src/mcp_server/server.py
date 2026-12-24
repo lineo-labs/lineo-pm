@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from src.db.database import SessionLocal
 from src.db.models import Agent
 from src.security import token_ok
-from src.services import brainstorm_service, knowledge_service, plan_service, thread_service, usage_service
+from src.services import brainstorm_service, digest_service, knowledge_service, plan_service, thread_service, usage_service
 from src.setup import setup
 
 INSTRUCTIONS = """Lineo is the board where a human watches and steers you and your subagents.
@@ -632,6 +632,21 @@ def plan_tasks(agent_key: str, tasks: list[NewActivity], thread_id: int | None =
         thread = thread_service.get(db, target)
         thread_service.plan(db, thread, [t.model_dump() for t in tasks], agent)
         return _with_notice(db, agent, "Planned.\n" + thread_service.render(db, thread, current.id if current else None))
+
+    return _run(op)
+
+
+@lineo_tool
+def get_digest(agent_key: str, days: int = 1, workspace: str | None = None) -> str:
+    """What changed in the last `days` days (1-90): threads that moved with their tasks, decisions and open
+    questions, other work, knowledge updated, discussions, tokens. Use it to pick up where the work was
+    ("what did we do yesterday?") or when the human asks for a report. workspace '*' for all."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        where = None if workspace == "*" else (workspace or agent.workspace)
+        db.commit()
+        return digest_service.markdown(digest_service.digest(db, max(1, min(days, 90)), where))
 
     return _run(op)
 

@@ -122,7 +122,7 @@ chat 2026-12-08  "fix oauth docs"         ├─ Tests                      Wed 
 
 ### 📒 Automatic work log & digest
 - Per piece of work, not per session: a task can span many sessions and many agents.
-- A **daily, weekly or monthly digest** of what your agents did, task by task, exportable as Markdown.
+- A **daily, weekly or monthly digest** of what changed — by line of work, with the decisions taken, the knowledge updated, the discussions and the tokens — exportable as Markdown, and `get_digest` for agents picking up the work.
 
 ---
 
@@ -190,7 +190,7 @@ Three channels, one source of truth:
 
 | Channel | Used for |
 |---|---|
-| **MCP server** (`/mcp`) | Agents **act** on the board: `list_tasks`, `start_task`, `join_task`, `get_task`, `finish_task`, `next_activity`, `claim_activity`, `update_activity`, `complete_activity`, `add_activities`, `get_activity`, `get_conversation`, `note_ideas`, `list_brainstorms`, `get_brainstorm`, `join_brainstorm`, `start_thread`, `list_threads`, `get_thread`, `update_thread`, `set_thread`, `plan_tasks`, `search_pages`, `get_page`, `update_page`, `export_pages`, `wait_for_human`, `log_progress`, `my_status`, `send_message`, `read_messages`, `list_agents`, `get_changes`. Every answer carries a `[LINEO]` notice when the task changed. |
+| **MCP server** (`/mcp`) | Agents **act** on the board: `list_tasks`, `start_task`, `join_task`, `get_task`, `finish_task`, `next_activity`, `claim_activity`, `update_activity`, `complete_activity`, `add_activities`, `get_activity`, `get_conversation`, `note_ideas`, `list_brainstorms`, `get_brainstorm`, `join_brainstorm`, `start_thread`, `list_threads`, `get_thread`, `update_thread`, `set_thread`, `plan_tasks`, `search_pages`, `get_page`, `update_page`, `export_pages`, `get_digest`, `wait_for_human`, `log_progress`, `my_status`, `send_message`, `read_messages`, `list_agents`, `get_changes`. Every answer carries a `[LINEO]` notice when the task changed. |
 | **Hooks** (`/api/agent-hooks`) | Agent clients **report** automatically — sessions, subagents, tool calls, to-do lists, reasoning and text from the transcript — and Lineo **pushes** your changes and messages back after each tool call. `PreToolUse` blocks an agent whose task is paused, stopped or waiting at a checkpoint; `Stop` keeps it going while work remains. |
 | **UI** | You **watch and steer**: board, task view (activities, agents, feed + messages, timeline), activity detail with reasoning — live via Server-Sent Events. |
 

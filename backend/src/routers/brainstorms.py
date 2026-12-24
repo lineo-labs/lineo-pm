@@ -15,7 +15,7 @@ from src.schemas.brainstorm import (
     BrainstormTask,
     BrainstormUpdate,
 )
-from src.services import brainstorm_service, plan_service
+from src.services import brainstorm_service, plan_service, usage_service
 
 router = APIRouter(prefix="/brainstorms", tags=["brainstorms"])
 
@@ -23,11 +23,13 @@ router = APIRouter(prefix="/brainstorms", tags=["brainstorms"])
 def _out(db: Session, brainstorms: list[Brainstorm]) -> list[BrainstormOut]:
     ids = [b.id for b in brainstorms]
     _, messages, _ = brainstorm_service._counts(db, ids)
+    tokens = usage_service.brainstorm_totals(db, ids)
     return [
         BrainstormOut(
             id=b.id, title=b.title, workspace=b.workspace, session=b.session, status=b.status,
             created_at=b.created_at, updated_at=b.updated_at, messages=messages.get(b.id, 0),
             summary=b.summary, distilled_at=b.distilled_at, undistilled=brainstorm_service.undistilled(db, b),
+            tokens=tokens.get(b.id),
             notes=[BrainstormNoteOut.model_validate(n) for n in brainstorm_service.notes_of(db, b.id)],
             tasks=[BrainstormTask(id=t.id, title=t.title, status=t.status) for t in brainstorm_service.tasks_from(db, b.id)],
             sessions=[SessionOut(**s) for s in brainstorm_service.sessions(db, b)],
@@ -42,6 +44,12 @@ def list_brainstorms(workspace: str | None = None, q: str | None = None, since: 
     """Brainstorms, newest first; untitled ones without notes only with `include_untitled`."""
     items = brainstorm_service.listing(db, workspace, q, plan_service.parse_day(since), include_untitled)
     return _out(db, items)
+
+
+@router.post("/cleanup")
+def cleanup(workspace: str | None = None, db: Session = Depends(get_db)):
+    """Delete the brainstorms nothing came out of: untitled, no notes, no task, feeding no thread, idle 10 min."""
+    return {"deleted": brainstorm_service.cleanup(db, workspace)}
 
 
 @router.get("/{brainstorm_id}", response_model=BrainstormOut)

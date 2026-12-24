@@ -21,7 +21,7 @@ Because agents put every piece of work on the board themselves, the board double
 
 - **Duplicates** — when an agent starts a task whose title looks like an open task of the same workspace, Lineo doesn't create it and points the agent to the existing one (it can still force a new task). From the task menu you can **merge** a task into another: activities are appended, history, messages and agents move over.
 - **Resume from any session** — `join_task` on an open task takes over the activities that a previous, now inactive, session left in progress, and gives the new agent a handover: where the work stopped, the notes, the last results, the open to-dos and your last requests. Tell a new session "resume task #12" and it continues.
-- **Digest** — the **Digest** view summarizes what the agents did today, in the last 7 or 30 days, task by task, grouped by status. Copy or download it as Markdown.
+- **Digest** — what changed today, in the last 7 or 30 days, across everything: each thread that moved (where it is, its tasks, decisions, open questions), the other work, the decisions taken in discussions, the knowledge pages created or updated, the discussions and the tokens spent (with Lineo's share). Copy or download it as Markdown; agents get the same with `get_digest` ("what did we do yesterday?").
 
 ## Workspaces
 
@@ -76,7 +76,7 @@ Every change to a task or its activities bumps the task **version**. Lineo remem
 
 Every card, task and activity shows the **tokens** it cost: output and fresh input (input plus what was written to the prompt cache). The tooltip adds what was read back from the cache — the context re-read at each turn, cheap — the reasoning tokens, and the split by model.
 
-They come from the agents' own replies: the Claude Code hook script reads each reply's usage from the transcript, the opencode plugin the tokens of each finished message. A reply is counted once, under the task and the activity in progress when it was written; replies outside tasks count toward their brainstorm.
+They come from the agents' own replies: the Claude Code hook script reads each reply's usage from the transcript, the opencode plugin the tokens of each finished message. A reply is counted once, under the task and the activity in progress when it was written; replies outside tasks count toward their brainstorm, which shows its own total (with Lineo's share) in the list and in its page. A **thread** shows the total of the tasks on it.
 
 **Lineo's share** is what Lineo itself adds: the context it injects (session start, notices), the results of its tools, and what agents write to them — estimated from the text (about four characters a token). The task shows it as a percentage of the tokens added (`Lineo 4%`), and `GET /api/tasks/{id}/usage` breaks it down by tool, so you can see what to trim. No cost is estimated.
 

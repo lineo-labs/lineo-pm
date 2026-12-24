@@ -167,6 +167,8 @@ export interface Brainstorm {
   distilledAt?: Date;
   /** Requests and replies since the last distillation. */
   undistilled: number;
+  /** Tokens the conversation cost, with Lineo's share. */
+  tokens?: TokenCounts;
   notes: BrainstormNote[];
   tasks: { id: number; title: string; status: TaskStatus }[];
   /** Client sessions that took part: the first one started it, the others continued it. */
@@ -201,6 +203,8 @@ export interface Thread {
   stops: { id: number; title: string; status: TaskStatus }[];
   brainstorms: number;
   openQuestions: number;
+  /** Sum of the tokens of the thread's tasks. */
+  tokens?: TokenCounts;
 }
 
 export interface ThreadNote {

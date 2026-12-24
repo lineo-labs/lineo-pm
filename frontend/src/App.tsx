@@ -180,7 +180,14 @@ export const App = () => {
   ) : route.name === "brainstorms" ? (
     <BrainstormList workspace={workspace} now={now} onOpen={openBrainstorm} onOpenTask={openTask} />
   ) : route.name === "digest" ? (
-    <Digest workspace={workspace} now={now} onOpenTask={openTask} />
+    <Digest
+      workspace={workspace}
+      now={now}
+      onOpenTask={openTask}
+      onOpenThread={openThread}
+      onOpenPage={openPage}
+      onOpenBrainstorm={openBrainstorm}
+    />
   ) : (
     <Board
       live={board}

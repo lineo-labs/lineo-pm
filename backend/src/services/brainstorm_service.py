@@ -342,6 +342,31 @@ def update(db: Session, brainstorm: Brainstorm, fields: dict) -> Brainstorm:
     return brainstorm
 
 
+# a discussion touched this recently may still be going on: clean-up leaves it alone
+CLEANUP_IDLE = timedelta(minutes=10)
+
+
+def empty_ones(db: Session, workspace: str | None = None) -> list[Brainstorm]:
+    """Brainstorms nothing came out of: no title, no notes, no task, no thread they feed, idle for a while."""
+    q = db.query(Brainstorm).filter(Brainstorm.title.is_(None),
+                                    Brainstorm.updated_at < datetime.utcnow() - CLEANUP_IDLE)
+    if workspace:
+        q = q.filter(Brainstorm.workspace == workspace)
+    noted = {row[0] for row in db.query(BrainstormNote.brainstorm_id).distinct()}
+    with_tasks = {row[0] for row in db.query(Task.brainstorm_id).filter(Task.brainstorm_id.isnot(None)).distinct()}
+    feeding = {row[0] for row in db.query(ThreadBrainstorm.brainstorm_id).distinct()}
+    return [b for b in q.all() if b.id not in noted | with_tasks | feeding]
+
+
+def cleanup(db: Session, workspace: str | None = None) -> list[int]:
+    """Delete the empty brainstorms (see `empty_ones`); returns their ids."""
+    ids = []
+    for brainstorm in empty_ones(db, workspace):
+        ids.append(brainstorm.id)
+        delete(db, brainstorm)
+    return ids
+
+
 def delete(db: Session, brainstorm: Brainstorm) -> None:
     db.query(Agent).filter(Agent.brainstorm_id == brainstorm.id).update({Agent.brainstorm_id: None})
     db.query(Task).filter(Task.brainstorm_id == brainstorm.id).update({Task.brainstorm_id: None})

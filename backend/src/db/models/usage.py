@@ -45,7 +45,8 @@ class LineoTraffic(Base):
     """Text Lineo exchanged with an agent: what it put into the context, what the agent wrote to it.
 
     `direction` "in" is context Lineo added (session start, notices, tool results), "out" what the agent
-    wrote to Lineo (tool arguments). Tokens are estimated from the text.
+    wrote to Lineo (tool arguments). Tokens are estimated from the text. Outside tasks it is filed
+    under the brainstorm of that moment.
     """
     __tablename__ = "lineo_traffic"
 
@@ -53,6 +54,7 @@ class LineoTraffic(Base):
     agent_id = Column(Integer, nullable=True, index=True)
     task_id = Column(Integer, nullable=True, index=True)
     activity_id = Column(Integer, nullable=True, index=True)
+    brainstorm_id = Column(Integer, nullable=True, index=True)
     direction = Column(String(4), nullable=False)
     kind = Column(String(32), nullable=False)  # session_start, notice, tool
     tool = Column(String(64), nullable=True)

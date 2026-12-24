@@ -22,7 +22,7 @@ from src.schemas.task import (
     TaskTiming,
     TaskUpdate,
 )
-from src.services import brainstorm_service, plan_service, thread_service, usage_service
+from src.services import brainstorm_service, digest_service, plan_service, thread_service, usage_service
 
 router = APIRouter(tags=["tasks"])
 
@@ -175,13 +175,13 @@ def merge_task(task_id: int, payload: TaskMerge, db: Session = Depends(get_db)):
 
 @router.get("/digest")
 def digest(days: int = Query(1, ge=1, le=90), workspace: str | None = None, db: Session = Depends(get_db)):
-    """What the agents did in the last `days` days, task by task."""
-    return plan_service.digest(db, days, workspace)
+    """What changed in the last `days` days: threads that moved, tasks, decisions, knowledge, discussions."""
+    return digest_service.digest(db, days, workspace)
 
 
 @router.get("/digest.md", response_class=PlainTextResponse)
 def digest_markdown(days: int = Query(1, ge=1, le=90), workspace: str | None = None, db: Session = Depends(get_db)):
-    return PlainTextResponse(plan_service.render_digest_markdown(plan_service.digest(db, days, workspace)),
+    return PlainTextResponse(digest_service.markdown(digest_service.digest(db, days, workspace)),
                              media_type="text/markdown; charset=utf-8")
 
 

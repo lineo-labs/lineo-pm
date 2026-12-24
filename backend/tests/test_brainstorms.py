@@ -251,3 +251,29 @@ async def test_a_new_title_starts_a_new_brainstorm_instead_of_renaming(client):
     moved = [e["payload"].get("prompt") or e["payload"].get("text")
              for e in client.get(f"/api/brainstorms/{second_id}/conversation").json()]
     assert moved == ["now threads: how do you picture them as knowledge pages containers?", "A thread is a line of work."]
+
+
+def test_clean_up_empty_brainstorms(client, db):
+    from datetime import datetime, timedelta
+
+    from src.db.models import Brainstorm, BrainstormNote, Task
+
+    old = datetime.utcnow() - timedelta(hours=1)
+    empty = Brainstorm(workspace="repo", status="open", updated_at=old)
+    recent = Brainstorm(workspace="repo", status="open")
+    titled = Brainstorm(title="kept", workspace="repo", status="open", updated_at=old)
+    noted = Brainstorm(workspace="repo", status="open", updated_at=old)
+    with_task = Brainstorm(workspace="repo", status="open", updated_at=old)
+    elsewhere = Brainstorm(workspace="other", status="open", updated_at=old)
+    db.add_all([empty, recent, titled, noted, with_task, elsewhere])
+    db.commit()
+    db.add(BrainstormNote(brainstorm_id=noted.id, kind="idea", text="x"))
+    task = client.post("/api/tasks", json={"title": "t", "workspace": "repo"}).json()
+    db.get(Task, task["id"]).brainstorm_id = with_task.id
+    db.commit()
+    kept = {recent.id, titled.id, noted.id, with_task.id, elsewhere.id}
+    empty_id = empty.id
+
+    assert client.post("/api/brainstorms/cleanup?workspace=repo").json() == {"deleted": [empty_id]}
+    left = {b["id"] for b in client.get("/api/brainstorms?include_untitled=true").json()}
+    assert left == kept

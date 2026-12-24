@@ -23,7 +23,7 @@ from src.schemas.thread import (
     ThreadTaskAdd,
     ThreadUpdate,
 )
-from src.services import brainstorm_service, plan_service, thread_service
+from src.services import brainstorm_service, plan_service, thread_service, usage_service
 
 router = APIRouter(tags=["threads"])
 
@@ -36,13 +36,14 @@ def _out(db: Session, threads: list[Thread]) -> list[ThreadOut]:
     questions = dict(db.query(ThreadNote.thread_id, func.count())
                      .filter(ThreadNote.thread_id.in_(ids), ThreadNote.kind == "question", ThreadNote.resolved.is_(False))
                      .group_by(ThreadNote.thread_id).all()) if ids else {}
+    tokens = usage_service.thread_totals(db, ids)
     return [
         ThreadOut(
             id=t.id, title=t.title, goal=t.goal, status=t.status, workspace=t.workspace, summary=t.summary,
             summary_updated_at=t.summary_updated_at, summary_by_agent_id=t.summary_by_agent_id,
             created_by_agent_id=t.created_by_agent_id, created_at=t.created_at, updated_at=t.updated_at,
             stops=[ThreadStop(id=s.id, title=s.title, status=s.status) for s in line.get(t.id, [])],
-            brainstorms=feeds.get(t.id, 0), open_questions=questions.get(t.id, 0),
+            brainstorms=feeds.get(t.id, 0), open_questions=questions.get(t.id, 0), tokens=tokens.get(t.id),
         )
         for t in threads
     ]

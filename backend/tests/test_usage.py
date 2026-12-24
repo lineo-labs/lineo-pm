@@ -62,3 +62,18 @@ def test_usage_outside_tasks_goes_to_the_brainstorm(client, db):
     hook(client, "Stop", transcript=[{"kind": "text", "text": "Per seat."}], usage=[usage("b1", None, 30)])
     row = db.query(TokenUsage).filter(TokenUsage.message_id == "b1").one()
     assert row.task_id is None and row.brainstorm_id is not None and row.output == 30
+    brainstorm = client.get(f"/api/brainstorms/{row.brainstorm_id}").json()
+    assert brainstorm["tokens"]["output"] == 30 and brainstorm["tokens"]["input"] == 10
+
+
+def test_a_thread_sums_the_tokens_of_its_tasks(client, db):
+    from src.db.models import TokenUsage
+
+    tasks = [client.post("/api/tasks", json={"title": title}).json()["id"] for title in ("a", "b")]
+    for i, (task_id, output) in enumerate(zip(tasks, (100, 40))):
+        db.add(TokenUsage(message_id=f"t{i}", task_id=task_id, input=10, output=output))
+    db.commit()
+    thread = client.post("/api/threads", json={"title": "Line", "task_ids": tasks}).json()
+    assert thread["tokens"]["output"] == 140 and thread["tokens"]["input"] == 20
+    listed = next(t for t in client.get("/api/threads").json() if t["id"] == thread["id"])
+    assert listed["tokens"]["output"] == 140

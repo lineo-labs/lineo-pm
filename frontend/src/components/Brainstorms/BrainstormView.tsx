@@ -15,11 +15,11 @@ import { clockTime, isTyping, timeAgo } from "../../lib/format";
 import type { Agent, AgentEvent, Brainstorm, BrainstormNote, NoteKind, Thread } from "../../lib/types";
 import { Avatar } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
-import { Menu, MenuItem } from "../ui/Menu";
 import { Modal } from "../ui/Modal";
 import { SessionChips } from "../ui/SessionChip";
 import { TaskStatusIcon } from "../ui/StatusIcon";
 import { useToast } from "../ui/Toast";
+import { TokenChip } from "../ui/TokenChip";
 import { NOTE_KINDS, NOTE_STYLE, brainstormTitle, isUrl } from "./notes";
 
 interface BrainstormViewProps {
@@ -132,35 +132,23 @@ export const BrainstormView = ({ brainstormId, agents, now, onBack, onOpenTask, 
             >
               {archived ? "Restore" : "Archive"}
             </button>
-            <Menu
-              align="right"
-              trigger={({ toggle }) => (
-                <button type="button" className="btn-icon" onClick={toggle} aria-label="More actions">
-                  <Icon name="more" size={16} />
-                </button>
-              )}
+            <button
+              type="button"
+              className="btn-secondary hover:border-st-danger/40 hover:text-st-danger"
+              title="Delete the brainstorm with its notes and conversation (its tasks stay)"
+              onClick={async () => {
+                if (!confirm(`Delete “${brainstormTitle(brainstorm.title)}” with its notes and conversation? Its tasks stay.`)) return;
+                try {
+                  await deleteBrainstorm(brainstorm.id);
+                  toast("Brainstorm deleted", "success");
+                  onBack();
+                } catch (err) {
+                  onError(err);
+                }
+              }}
             >
-              {(close) => (
-                <MenuItem
-                  onSelect={async () => {
-                    close();
-                    if (!confirm(`Delete “${brainstormTitle(brainstorm.title)}” with its notes and conversation? Its tasks stay.`))
-                      return;
-                    try {
-                      await deleteBrainstorm(brainstorm.id);
-                      toast("Brainstorm deleted", "success");
-                      onBack();
-                    } catch (err) {
-                      onError(err);
-                    }
-                  }}
-                >
-                  <span className="flex items-center gap-2 text-st-danger">
-                    <Icon name="trash" size={14} /> Delete brainstorm
-                  </span>
-                </MenuItem>
-              )}
-            </Menu>
+              <Icon name="trash" size={13} /> Delete
+            </button>
           </div>
         </div>
 
@@ -180,6 +168,12 @@ export const BrainstormView = ({ brainstormId, agents, now, onBack, onOpenTask, 
             </span>
           ) : (
             <span className={brainstorm.undistilled ? "text-st-hold" : ""}>not distilled yet</span>
+          )}
+          {brainstorm.tokens && (
+            <>
+              {" "}
+              <TokenChip tokens={brainstorm.tokens} showLineo />
+            </>
           )}
         </p>
         <SessionChips sessions={brainstorm.sessions} className="mt-2" />

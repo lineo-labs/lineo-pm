@@ -20,6 +20,7 @@ import type { Agent, Brainstorm, TaskCard, ThreadDetail, ThreadNote, ThreadStatu
 import { Icon } from "../ui/Icon";
 import { Menu, MenuItem } from "../ui/Menu";
 import { useToast } from "../ui/Toast";
+import { TokenChip } from "../ui/TokenChip";
 import { MiniLine, Stop, THREAD_STATUS_LABEL, THREAD_STATUS_TONE, lineCounts } from "./line";
 
 interface ThreadViewProps {
@@ -191,6 +192,11 @@ export const ThreadView = ({ threadId, boardTasks, agents, now, onBack, onOpenTa
           <span className="text-2xs tabular-nums text-fg-subtle">
             {counts.done} done · {counts.now} now · {counts.planned} next
           </span>
+          <TokenChip
+            tokens={thread.tokens}
+            showLineo
+            extra={[`Total of the ${thread.tasks.length} task${thread.tasks.length === 1 ? "" : "s"} on the thread`]}
+          />
         </div>
       </header>
 

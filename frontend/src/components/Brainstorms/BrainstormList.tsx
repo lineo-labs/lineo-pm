@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 
-import { fetchBrainstorms } from "../../lib/api";
+import { cleanupBrainstorms, deleteBrainstorm, fetchBrainstorms } from "../../lib/api";
 import { timeAgo } from "../../lib/format";
 import type { Brainstorm } from "../../lib/types";
 import { Icon } from "../ui/Icon";
 import { TaskStatusIcon } from "../ui/StatusIcon";
 import { useToast } from "../ui/Toast";
+import { TokenChip } from "../ui/TokenChip";
 import { NOTE_STYLE, brainstormTitle } from "./notes";
 
 interface BrainstormListProps {
@@ -24,6 +25,28 @@ export const BrainstormList = ({ workspace, now, onOpen, onOpenTask }: Brainstor
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [untitled, setUntitled] = useState(false);
+  const [reload, setReload] = useState(0);
+
+  const remove = async (b: Brainstorm) => {
+    if (!confirm(`Delete “${brainstormTitle(b.title)}” with its notes and conversation? Its tasks stay.`)) return;
+    try {
+      await deleteBrainstorm(b.id);
+      setItems((current) => current?.filter((x) => x.id !== b.id) ?? null);
+      toast("Brainstorm deleted", "success");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "API error", "error");
+    }
+  };
+  const cleanUp = async () => {
+    if (!confirm("Delete the discussions nothing came out of — untitled, without notes, tasks or threads, idle for 10 minutes?")) return;
+    try {
+      const deleted = await cleanupBrainstorms(workspace);
+      toast(deleted.length ? `${deleted.length} empty brainstorm${deleted.length === 1 ? "" : "s"} deleted` : "Nothing to clean up", "success");
+      setReload((v) => v + 1);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "API error", "error");
+    }
+  };
 
   useEffect(() => {
     const id = window.setTimeout(() => setSearch(query.trim()), 250);
@@ -46,7 +69,7 @@ export const BrainstormList = ({ workspace, now, onOpen, onOpenTask }: Brainstor
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [workspace, search, untitled, toast]);
+  }, [workspace, search, untitled, toast, reload]);
 
   useEffect(() => {
     document.title = "Brainstorms · Lineo";
@@ -71,6 +94,9 @@ export const BrainstormList = ({ workspace, now, onOpen, onOpenTask }: Brainstor
               onChange={(e) => setQuery(e.target.value)}
             />
           </label>
+          <button type="button" className="btn-secondary" onClick={cleanUp} title="Delete the discussions nothing came out of">
+            <Icon name="trash" size={13} /> Clean up empty
+          </button>
           <button
             type="button"
             className={`btn-secondary ${untitled ? "border-accent/40 text-accent-fg" : ""}`}
@@ -114,7 +140,7 @@ export const BrainstormList = ({ workspace, now, onOpen, onOpenTask }: Brainstor
                       b.status === "archived" ? "opacity-60" : ""
                     }`}
                   >
-                    <div className="flex items-start gap-2">
+                    <div className="group flex items-start gap-2">
                       <Icon name="brain" size={15} className="mt-0.5 shrink-0 text-accent-fg" />
                       <h3 className={`min-w-0 flex-1 text-sm font-medium ${b.title ? "" : "italic text-fg-muted"}`}>
                         {brainstormTitle(b.title)}
@@ -123,6 +149,18 @@ export const BrainstormList = ({ workspace, now, onOpen, onOpenTask }: Brainstor
                         <span className="rounded-md border border-line/10 px-1.5 py-px text-2xs text-fg-subtle">archived</span>
                       )}
                       <span className="shrink-0 text-2xs text-fg-faint">{timeAgo(b.updatedAt, now)}</span>
+                      <button
+                        type="button"
+                        className="btn-icon -my-1 h-6 w-6 shrink-0 text-fg-faint hover:text-st-danger"
+                        title="Delete this brainstorm"
+                        aria-label="Delete this brainstorm"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          remove(b);
+                        }}
+                      >
+                        <Icon name="trash" size={13} />
+                      </button>
                     </div>
                     <p className="mt-1 pl-[23px] text-2xs text-fg-subtle">
                       {[
@@ -133,6 +171,12 @@ export const BrainstormList = ({ workspace, now, onOpen, onOpenTask }: Brainstor
                       ]
                         .filter(Boolean)
                         .join(" · ")}
+                      {b.tokens && (
+                        <>
+                          {" "}
+                          <TokenChip tokens={b.tokens} compact />
+                        </>
+                      )}
                     </p>
                     {b.summary && <p className="mt-2 line-clamp-2 pl-[23px] text-xs text-fg-muted">{b.summary}</p>}
                     {b.notes.length > 0 && (

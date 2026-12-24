@@ -61,7 +61,7 @@ def test_timing_on_cards_endpoint_and_digest(client, plan, db):
     timing = client.get(f"/api/tasks/{task['id']}/timing").json()
     assert timing["per_agent"][str(agent.id)] >= 10 * 60
     md = client.get("/api/digest.md?days=1").text
-    assert "Total working time:" in md and "of work" in md
+    assert "of work" in md
 
 
 def test_format_duration():

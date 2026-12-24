@@ -14,8 +14,8 @@ All endpoints are under `/api`. Interactive docs (OpenAPI) are at `http://localh
 | `GET` | `/labels/{key}?workspace=` | Values of a label (e.g. `branch`) with their number of tasks |
 | `POST` | `/tasks` | Create a task as the human: `{title, description?, workspace?, activities?: [{title, description?, checkpoint?}]}` |
 | `GET` | `/workspaces` | Known workspaces |
-| `GET` | `/digest?days=&workspace=` | What the agents did in the last `days` days, task by task (activities, results, agents, requests) |
-| `GET` | `/digest.md?days=&workspace=` | The same digest as Markdown |
+| `GET` | `/digest?days=&workspace=` | What changed in the last `days` days: `threads` that moved (with their tasks, decisions, open questions), `other_tasks`, `decisions` in discussions, `pages`, `discussions`, `open_questions`, `totals` (with tokens and Lineo's share) |
+| `GET` | `/digest.md?days=&workspace=` | The same as Markdown ("What changed …") |
 | `GET` | `/agents` | All agents |
 | `GET` | `/events?after_id=&limit=` | Global activity feed, newest first (or the events after `after_id`) |
 | `GET` | `/stream?after_id=` | Board SSE stream |
@@ -38,16 +38,17 @@ All endpoints are under `/api`. Interactive docs (OpenAPI) are at `http://localh
 | `GET` | `/tasks/{id}/usage` | Tokens of the task: `total`, `outside_activities`, `per_activity`, `per_agent`, `per_model` and Lineo's share by tool or kind (`lineo`); board cards carry `tokens` |
 | `GET` | `/tasks/{id}/conversation?activity_id=&thinking=` | The session conversation behind the task: requests (`prompt`) and replies (`said`, `thinking` if asked), oldest first |
 | `GET` | `/tasks/{id}/conversation.md?activity_id=&thinking=` | The same as readable text |
-| `GET` | `/brainstorms?workspace=&q=&since=&include_untitled=` | Brainstorms with notes, message count and the tasks that came out of them, newest first |
+| `GET` | `/brainstorms?workspace=&q=&since=&include_untitled=` | Brainstorms with notes, message count, `tokens` and the tasks that came out of them, newest first |
 | `GET` | `/brainstorms/{id}` | One brainstorm, with the `sessions` that started and continued it |
 | `PATCH` | `/brainstorms/{id}` | Rename (`title`), archive (`status`: `open` / `archived`) or edit `summary` |
 | `PUT` | `/tasks/{id}` with `brainstorm_id` / `thread_id` | Link the task to a brainstorm / put it on a thread (`null` unlinks) |
 | `DELETE` | `/brainstorms/{id}` | Delete it with notes and conversation (its tasks stay) |
+| `POST` | `/brainstorms/cleanup?workspace=` | Delete the brainstorms nothing came out of: untitled, no notes, no task, feeding no thread, idle for 10 minutes; returns `{deleted: [ids]}` |
 | `POST` | `/brainstorms/{id}/notes` | Add a note `{kind, text}` as the human |
 | `PATCH`/`DELETE` | `/brainstorms/{id}/notes/{note_id}` | Edit a note, `resolved` (questions) / `superseded` (ideas), or delete it |
 | `GET` | `/brainstorms/{id}/conversation?thinking=` | Its requests and replies, oldest first |
 | `GET` | `/brainstorms/{id}/conversation.md?thinking=` | Notes, tasks and conversation as text |
-| `GET` | `/threads?workspace=&status=&q=` | Threads with their stops (task id, title, status), brainstorms and open questions counts |
+| `GET` | `/threads?workspace=&status=&q=` | Threads with their stops (task id, title, status), brainstorms and open questions counts, and `tokens` (sum of their tasks) |
 | `POST` | `/threads` | Create `{title, goal?, workspace?, task_ids?, brainstorm_id?}` |
 | `GET` | `/threads/{id}` | Detail: tasks as board cards (in line order), notes, `fed_by` brainstorms and their questions/decisions (`fed_notes`) |
 | `GET` | `/threads/{id}/text` | The thread as agents see it |

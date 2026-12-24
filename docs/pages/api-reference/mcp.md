@@ -47,6 +47,7 @@ Every tool takes the caller's `agent_key` (injected by the hooks at session star
 | `get_page` | `agent_key`, `page_id` | A page: what it is, how it works, decisions, pitfalls, code, open questions — with item ids and sources |
 | `update_page` | `agent_key`, `page_id?` (none + `title` starts a page), `title?`, `what?`, `how?`, `add?: [{kind: decision\|pitfall\|code\|question, text}]`, `resolve?`, `remove?`, `change?`, `brainstorm_id?` | Change only what changed; items are sourced to your task. Lineo asks for it in `finish_task` |
 | `export_pages` | `agent_key`, `page_id?`, `workspace?` | Pages as Markdown, each with its file name `docs/knowledge/<slug>.md` |
+| `get_digest` | `agent_key`, `days?` (1–90, default 1), `workspace?` | What changed in the period, as Markdown: threads that moved, other work, decisions, knowledge, discussions, open questions, tokens |
 | `remove_activity` | `agent_key`, `activity_id`, `reason` | Remove an activity that is no longer needed; the reason is logged for the human |
 
 ## Waiting, memory, coordination

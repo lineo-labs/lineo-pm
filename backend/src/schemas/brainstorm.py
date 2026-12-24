@@ -58,6 +58,7 @@ class BrainstormOut(BaseModel):
     summary: Optional[str] = None
     distilled_at: Optional[datetime] = None
     undistilled: int = 0
+    tokens: Optional[dict] = None  # the conversation's tokens, same fields as a task card
     notes: list[BrainstormNoteOut] = []
     tasks: list[BrainstormTask] = []
     sessions: list[SessionOut] = []

@@ -98,6 +98,7 @@ class ThreadOut(BaseModel):
     stops: list[ThreadStop] = []
     brainstorms: int = 0
     open_questions: int = 0
+    tokens: Optional[dict] = None  # sum of the thread's tasks, same fields as a task card
 
 
 class ThreadDetail(ThreadOut):

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 
-import { createThread, fetchThreads } from "../../lib/api";
+import { createThread, fetchThreads, updateThread } from "../../lib/api";
 import { timeAgo } from "../../lib/format";
 import type { Thread } from "../../lib/types";
 import { Icon } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
+import { TokenChip } from "../ui/TokenChip";
 import { MiniLine, THREAD_STATUS_LABEL, THREAD_STATUS_TONE, lineCounts } from "./line";
 
 interface ThreadListProps {
@@ -49,6 +50,21 @@ export const ThreadList = ({ workspace, now, onOpen }: ThreadListProps) => {
   useEffect(() => {
     document.title = "Threads · Lineo";
   }, []);
+
+  /** Mark a thread done from its card, without opening it. */
+  const close = async (thread: Thread) => {
+    try {
+      await updateThread(thread.id, { status: "done" });
+      setItems((prev) =>
+        (prev ?? []).flatMap((t) =>
+          t.id !== thread.id ? [t] : filter && !filter.split(",").includes("done") ? [] : [{ ...t, status: "done" as const }],
+        ),
+      );
+      toast(`“${thread.title}” done`, "success");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "API error", "error");
+    }
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -113,6 +129,21 @@ export const ThreadList = ({ workspace, now, onOpen }: ThreadListProps) => {
                         <span className={`rounded-full px-2 py-px text-2xs font-medium ${THREAD_STATUS_TONE[t.status]}`}>
                           {THREAD_STATUS_LABEL[t.status]}
                         </span>
+                        {(t.status === "active" || t.status === "paused") && (
+                          <button
+                            type="button"
+                            className="btn-icon -my-1 h-6 w-6"
+                            title="Mark the thread done"
+                            aria-label="Mark the thread done"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              close(t);
+                            }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                          >
+                            <Icon name="check" size={13} />
+                          </button>
+                        )}
                         <span className="shrink-0 text-2xs text-fg-faint">{timeAgo(t.updatedAt, now)}</span>
                       </div>
                       {t.goal && <p className="mt-1 line-clamp-1 pl-[23px] text-xs text-fg-subtle">{t.goal}</p>}
@@ -121,6 +152,7 @@ export const ThreadList = ({ workspace, now, onOpen }: ThreadListProps) => {
                         <span className="text-2xs tabular-nums text-fg-subtle">
                           {counts.done} done · {counts.now} now · {counts.planned} next
                         </span>
+                        <TokenChip tokens={t.tokens} compact extra={["Total of the thread's tasks"]} />
                       </div>
                       {(t.brainstorms > 0 || t.openQuestions > 0) && (
                         <p className="mt-2 flex items-center gap-3 pl-[23px] text-2xs text-fg-subtle">

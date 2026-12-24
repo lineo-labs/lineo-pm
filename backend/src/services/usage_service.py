@@ -16,8 +16,8 @@ from datetime import datetime
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from src.db.models import Agent, LineoTraffic, TokenUsage
-from src.services import plan_service
+from src.db.models import Agent, LineoTraffic, Task, TokenUsage
+from src.services import brainstorm_service, plan_service
 
 FIELDS = ("input", "output", "cache_read", "cache_write", "reasoning")
 # tokens are estimated from text at about four characters each
@@ -61,7 +61,9 @@ def track(db: Session, agent: Agent | None, direction: str, kind: str, text: str
     """Record text Lineo put into an agent's context ("in") or an agent wrote to Lineo ("out")."""
     if agent is None or not text:
         return
+    brainstorm = None if agent.task_id else brainstorm_service.current(db, agent)
     db.add(LineoTraffic(agent_id=agent.id, task_id=agent.task_id, activity_id=agent.current_activity_id,
+                        brainstorm_id=brainstorm.id if brainstorm else None,
                         direction=direction, kind=kind, tool=tool, chars=len(text), tokens=estimate(text),
                         ts=datetime.utcnow()))
     db.commit()
@@ -92,19 +94,43 @@ def _empty() -> dict:
     return {**{f: 0 for f in FIELDS}, "lineo_in": 0, "lineo_out": 0}
 
 
+def _totals(db: Session, column: str, ids: list[int]) -> dict[int, dict]:
+    """Token sums and Lineo's share, grouped by `column` (task_id or brainstorm_id)."""
+    out: dict[int, dict] = {}
+    if not ids:
+        return out
+    usage_key, traffic_key = getattr(TokenUsage, column), getattr(LineoTraffic, column)
+    rows = (db.query(usage_key, *(func.sum(getattr(TokenUsage, f)) for f in FIELDS))
+            .filter(usage_key.in_(ids)).group_by(usage_key).all())
+    for key, *sums in rows:
+        out.setdefault(key, _empty()).update({f: int(v or 0) for f, v in zip(FIELDS, sums)})
+    lineo = (db.query(traffic_key, LineoTraffic.direction, func.sum(LineoTraffic.tokens))
+             .filter(traffic_key.in_(ids)).group_by(traffic_key, LineoTraffic.direction).all())
+    for key, direction, tokens in lineo:
+        out.setdefault(key, _empty())[f"lineo_{direction}"] = int(tokens or 0)
+    return out
+
+
 def totals(db: Session, task_ids: list[int]) -> dict[int, dict]:
     """Per task: token sums and Lineo's share."""
+    return _totals(db, "task_id", task_ids)
+
+
+def brainstorm_totals(db: Session, brainstorm_ids: list[int]) -> dict[int, dict]:
+    """Per brainstorm: the tokens of the conversation outside tasks, and Lineo's share."""
+    return _totals(db, "brainstorm_id", brainstorm_ids)
+
+
+def thread_totals(db: Session, thread_ids: list[int]) -> dict[int, dict]:
+    """Per thread: the sum of its tasks' tokens."""
+    if not thread_ids:
+        return {}
+    task_threads = dict(db.query(Task.id, Task.thread_id).filter(Task.thread_id.in_(thread_ids)).all())
     out: dict[int, dict] = {}
-    if not task_ids:
-        return out
-    rows = (db.query(TokenUsage.task_id, *(func.sum(getattr(TokenUsage, f)) for f in FIELDS))
-            .filter(TokenUsage.task_id.in_(task_ids)).group_by(TokenUsage.task_id).all())
-    for task_id, *sums in rows:
-        out.setdefault(task_id, _empty()).update({f: int(v or 0) for f, v in zip(FIELDS, sums)})
-    lineo = (db.query(LineoTraffic.task_id, LineoTraffic.direction, func.sum(LineoTraffic.tokens))
-             .filter(LineoTraffic.task_id.in_(task_ids)).group_by(LineoTraffic.task_id, LineoTraffic.direction).all())
-    for task_id, direction, tokens in lineo:
-        out.setdefault(task_id, _empty())[f"lineo_{direction}"] = int(tokens or 0)
+    for task_id, sums in totals(db, list(task_threads)).items():
+        total = out.setdefault(task_threads[task_id], _empty())
+        for field, value in sums.items():
+            total[field] += value
     return out
 
 

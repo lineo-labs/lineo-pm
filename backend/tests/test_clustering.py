@@ -129,9 +129,10 @@ def test_digest(client, plan, db):
     ps.complete_activity(db, agent, a["id"], "a shipped")
     ps.finish_task(db, agent, "all done", force=True)
     data = client.get("/api/digest?days=1").json()
-    item = next(t for t in data["tasks"] if t["id"] == task["id"])
+    item = next(t for t in data["other_tasks"] if t["id"] == task["id"])
     assert item["status"] == "done" and item["summary"] == "all done" and "claude" in item["agents"]
+    assert data["totals"]["tasks_finished"] == 1
     md = client.get("/api/digest.md?days=7&workspace=repo").text
-    assert "# What the agents did the last 7 days — repo" in md and "## Finished (1)" in md
-    assert "- [x] a — a shipped" in md
-    assert client.get("/api/digest?days=1&workspace=other").json()["tasks"] == []
+    assert "# What changed the last 7 days — repo" in md and "## Other work" in md
+    assert f"- ✓ #{task['id']} demo — all done" in md
+    assert client.get("/api/digest?days=1&workspace=other").json()["other_tasks"] == []
