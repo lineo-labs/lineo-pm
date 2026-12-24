@@ -64,7 +64,7 @@ chat 2026-12-08  "fix oauth docs"         ├─ Tests                      Wed 
 - **One task, many chats, many agents.** Every session and subagent that touches the work lands in the same task — its activities, results, reasoning and time.
 - **Pick it up days later, from a brand-new chat.** Open a new session, ask to continue: the agent calls `join_task` and gets back exactly where the work stopped — the notes, the results of every finished activity, the open to-dos, your last requests. It takes over the activities an old session left half-done. No copy-pasting context, no "let me re-read the codebase".
 - **Finished work can be extended.** When a new request continues a task that's already done, the agent reopens it instead of starting from scratch — so the history stays in one place.
-- **Questions aren't work.** Plain questions are just answered; only real work becomes a task. The board stays clean.
+- **Questions aren't work — but they're kept.** Only real work becomes a task, so the board stays clean; research and discussions go to a **brainstorm** with the ideas that came out of them.
 
 > Session logs tell you what was *said*. Lineo tells you what was *done* — across every chat it took.
 
@@ -116,6 +116,7 @@ chat 2026-12-08  "fix oauth docs"         ├─ Tests                      Wed 
 - **Resume from any session:** `join_task` takes over activities left in progress by an inactive session and hands over notes, results, open to-dos and your last requests.
 - **Extend finished work:** agents reopen completed tasks instead of starting new ones.
 - **The conversation behind every task:** your requests (including the ones sent mid-run) and the agents' replies are filed under the task and the activity they belong to — reasoning optional, tool output left out. `get_conversation(task_id=…)` gives any agent the *why* behind past work.
+- **Brainstorms for everything that isn't work yet:** research, ideas, taking stock. The conversation is filed automatically, the agent notes ideas, decisions, open questions and references, and when an idea becomes a task the two stay linked. `list_brainstorms` finds the discussion again weeks later.
 
 ### 📒 Automatic work log & digest
 - Per piece of work, not per session: a task can span many sessions and many agents.
@@ -187,7 +188,7 @@ Three channels, one source of truth:
 
 | Channel | Used for |
 |---|---|
-| **MCP server** (`/mcp`) | Agents **act** on the board: `list_tasks`, `start_task`, `join_task`, `get_task`, `finish_task`, `next_activity`, `claim_activity`, `update_activity`, `complete_activity`, `add_activities`, `get_activity`, `get_conversation`, `wait_for_human`, `log_progress`, `my_status`, `send_message`, `read_messages`, `list_agents`, `get_changes`. Every answer carries a `[LINEO]` notice when the task changed. |
+| **MCP server** (`/mcp`) | Agents **act** on the board: `list_tasks`, `start_task`, `join_task`, `get_task`, `finish_task`, `next_activity`, `claim_activity`, `update_activity`, `complete_activity`, `add_activities`, `get_activity`, `get_conversation`, `note_ideas`, `list_brainstorms`, `get_brainstorm`, `join_brainstorm`, `wait_for_human`, `log_progress`, `my_status`, `send_message`, `read_messages`, `list_agents`, `get_changes`. Every answer carries a `[LINEO]` notice when the task changed. |
 | **Hooks** (`/api/agent-hooks`) | Agent clients **report** automatically — sessions, subagents, tool calls, to-do lists, reasoning and text from the transcript — and Lineo **pushes** your changes and messages back after each tool call. `PreToolUse` blocks an agent whose task is paused, stopped or waiting at a checkpoint; `Stop` keeps it going while work remains. |
 | **UI** | You **watch and steer**: board, task view (activities, agents, feed + messages, timeline), activity detail with reasoning — live via Server-Sent Events. |
 

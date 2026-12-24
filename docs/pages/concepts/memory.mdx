@@ -31,3 +31,16 @@ Any agent can read it back with `get_conversation(task_id=…)` or `get_conversa
 Click an activity to read, per agent and subagent and in order: reasoning (collapsible), text, tool calls, notes, status changes and the result. Filter by agent or hide tool calls.
 
 > Depending on the model, the reasoning stored in the transcript may be summarized or not readable. The agent's text is always available.
+
+## Brainstorms
+
+Questions, research and taking stock are not work, so they don't become tasks — but ideas come out of them. Lineo files that conversation as a **brainstorm**:
+
+- **Automatic.** A request the agent gets while it is not on an open task opens the session's brainstorm (or continues it, if the last one is less than three hours old). The agent's replies go with it. Nothing to remember to do.
+- **Notes are what you keep.** As ideas, decisions, open questions and references come up, the agent records them with `note_ideas`, and titles the brainstorm once the topic is clear. The notes are what you find again — not forty messages.
+- **Ideas become work.** When a request turns into a task ("ok, build it"), the task takes that request and is linked to the brainstorm it came out of; the brainstorm lists the work it produced. A request continues the session's brainstorm only when it is a short follow-up or on its topic (words in common with its title, notes and earlier requests) — otherwise it starts a new one, and a brainstorm that was only that request is dropped, so plain work requests leave nothing behind. You choose too: tell the agent which brainstorm a task comes out of (`start_task(brainstorm_id=…)`, `link_brainstorm`), or use **Link to a brainstorm** / **×** in the task header.
+- **Pick it up later, from any chat.** When the first request of a new discussion looks like an earlier one — by its title or its notes — the hook points the agent to it with a `[LINEO]` notice (`join_brainstorm(brainstorm_id=…)`); the agent joins it if it is the same topic. You can also just ask: `list_brainstorms(query=…)` finds an earlier discussion, `join_brainstorm` continues it — the conversation from then on is added to it. `get_brainstorm(conversation=True)` brings back the requests and replies.
+
+**Which sessions.** A task or a brainstorm can be picked up by several sessions: both show the session that started it and the ones that continued it. In the UI a click copies `claude --resume <id>` to reopen that chat; agents see them in `get_task` and `get_brainstorm`.
+
+Untitled brainstorms without notes are provisional and stay out of the lists. Rename, archive or delete them, and add your own notes, through `/api/brainstorms`.

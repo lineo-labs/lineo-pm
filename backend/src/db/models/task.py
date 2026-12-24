@@ -32,6 +32,7 @@ class Task(Base):
         updated_at (datetime): Last change timestamp.
         summary (str | None): Outcome reported when the task is finished.
         edited_at_version (int): Version of the last edit of title/description/status.
+        brainstorm_id (int | None): Brainstorm the work came out of.
     """
     __tablename__ = "tasks"
 
@@ -48,3 +49,4 @@ class Task(Base):
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     summary = Column(Text, nullable=True)
     edited_at_version = Column(Integer, nullable=False, default=0, server_default="0")
+    brainstorm_id = Column(Integer, ForeignKey("brainstorms.id", ondelete="SET NULL"), nullable=True)

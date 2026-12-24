@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from src.db.database import SessionLocal
 from src.db.models import Agent
 from src.security import token_ok
-from src.services import plan_service
+from src.services import brainstorm_service, plan_service
 from src.setup import setup
 
 INSTRUCTIONS = """Lineo is the board where a human watches and steers you and your subagents.
@@ -37,7 +37,7 @@ The human can edit activities, pause or stop the task, or message you at any tim
 answer contains a [LINEO] notice, follow it. Activities marked CHECKPOINT need the human's
 approval; when held, call wait_for_human and do nothing else until it says you can continue.
 Pass your agent_key to every tool; if you don't have one, call register_agent first.
-Lineo is also your memory: log_progress while you work, my_status to recall where you are,\nget_conversation to read the requests and replies behind any task."""
+Lineo is also your memory: log_progress while you work, my_status to recall where you are,\nget_conversation to read the requests and replies behind any task. Conversation outside tasks\n(research, ideas) is a BRAINSTORM: note_ideas keeps what comes out of it, list_brainstorms finds it again."""
 
 mcp = MCPServer("lineo", instructions=INSTRUCTIONS)
 
@@ -146,8 +146,12 @@ def list_tasks(
 
 @mcp.tool()
 def start_task(agent_key: str, title: str, description: str | None = None,
-               activities: list[NewActivity] | None = None, claim_first: bool = True, force: bool = False) -> str:
+               activities: list[NewActivity] | None = None, claim_first: bool = True, force: bool = False,
+               brainstorm_id: int | None = None) -> str:
     """Put new work on the board: create a task (you own it) with its first activities.
+
+    `brainstorm_id` says which brainstorm the work comes out of, when the human names one (otherwise
+    the task is linked automatically to the discussion its request belonged to, if any).
 
     By default the first activity is claimed for you, so you can start right away.
     If an open task of your workspace looks like the same work, nothing is created and
@@ -156,6 +160,8 @@ def start_task(agent_key: str, title: str, description: str | None = None,
 
     def op(db: Session) -> str:
         agent = plan_service.require_agent(db, agent_key)
+        if brainstorm_id is not None:
+            brainstorm_service.get(db, brainstorm_id)  # fail before creating anything
         if not force:
             similar = plan_service.similar_tasks(db, title, agent.workspace, include_done=True,
                                                    description=description, branch=agent.branch)
@@ -168,6 +174,8 @@ def start_task(agent_key: str, title: str, description: str | None = None,
                         "If it is different, call start_task again with force=True.")
         task = plan_service.create_task(db, title, description, agent=agent,
                                         activities=[a.model_dump() for a in activities or []])
+        if brainstorm_id is not None:
+            brainstorm_service.link_task(db, task, brainstorm_id, agent)
         text = "Task started.\n" + plan_service.render_task(db, task)
         first = plan_service.next_activity(db, task.id) if claim_first else None
         if first is None:
@@ -216,7 +224,11 @@ def get_task(agent_key: str, task_id: int | None = None) -> str:
         if task.id == agent.task_id:
             agent.last_seen_version = task.version
         db.commit()
-        return _with_notice(db, agent, plan_service.render_task(db, task))
+        text = plan_service.render_task(db, task)
+        sessions = plan_service.task_sessions(db, task)
+        if len(sessions) > 1 or (sessions and sessions[0]["session"] != plan_service.root_session(db, agent)):
+            text += "\n" + plan_service.render_sessions(sessions)
+        return _with_notice(db, agent, text)
 
     return _run(op)
 
@@ -383,6 +395,92 @@ def get_conversation(agent_key: str, task_id: int | None = None, activity_id: in
         events = plan_service.conversation(db, task.id, activity.id if activity else None, thinking)
         db.commit()
         return _with_notice(db, agent, plan_service.render_conversation(db, task, events, activity))
+
+    return _run(op)
+
+
+class NewNote(BaseModel):
+    kind: str = Field("idea", description="idea, decision, question or reference")
+    text: str = Field(..., min_length=1)
+
+
+@mcp.tool()
+def note_ideas(agent_key: str, notes: list[NewNote] | None = None, title: str | None = None) -> str:
+    """While you explore a topic with the human outside a task (research, ideas, taking stock), note what
+    is worth keeping: ideas, decisions, open questions, references (links, papers, files). `title` names
+    the brainstorm once its topic is clear. The conversation itself is filed automatically."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        brainstorm = brainstorm_service.note_for_agent(db, agent, [n.model_dump() for n in notes or []], title)
+        return _with_notice(db, agent, "Noted.\n" + brainstorm_service.render(db, brainstorm))
+
+    return _run(op)
+
+
+@mcp.tool()
+def list_brainstorms(agent_key: str, query: str | None = None, workspace: str | None = None,
+                     since: str | None = None) -> str:
+    """Earlier brainstorms (conversations outside tasks) with their first notes, newest first.
+    `query` finds the ones about a topic; workspace '*' for all; since: YYYY-MM-DD."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        where = None if workspace == "*" else (workspace or agent.workspace)
+        items = brainstorm_service.listing(db, where, query, plan_service.parse_day(since))
+        db.commit()
+        return brainstorm_service.render_list(db, items)
+
+    return _run(op)
+
+
+@mcp.tool()
+def get_brainstorm(agent_key: str, brainstorm_id: int | None = None, conversation: bool = False,
+                   thinking: bool = False) -> str:
+    """A brainstorm's notes and the tasks that came out of it (your current one by default);
+    conversation=True adds the requests and replies."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        brainstorm = (brainstorm_service.get(db, brainstorm_id) if brainstorm_id
+                      else brainstorm_service.current(db, agent))
+        if brainstorm is None:
+            raise plan_service.PlanError("No current brainstorm: pass brainstorm_id (see list_brainstorms)")
+        db.commit()
+        return brainstorm_service.render(db, brainstorm, conversation, thinking)
+
+    return _run(op)
+
+
+@mcp.tool()
+def link_brainstorm(agent_key: str, brainstorm_id: int | None, task_id: int | None = None) -> str:
+    """Link a task (yours by default) to the brainstorm it came out of, when the human tells you which one;
+    brainstorm_id=None unlinks it."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        target = task_id or agent.task_id
+        if target is None:
+            raise plan_service.PlanError("You are not on a task: pass task_id")
+        task = brainstorm_service.link_task(db, plan_service.get_task(db, target), brainstorm_id, agent)
+        if task.brainstorm_id is None:
+            return _with_notice(db, agent, f"Task #{task.id} '{task.title}' is no longer linked to a brainstorm.")
+        brainstorm = brainstorm_service.get(db, task.brainstorm_id)
+        return _with_notice(db, agent, f"Task #{task.id} '{task.title}' now comes out of brainstorm "
+                                       f"#{brainstorm.id} {brainstorm_service.title_of(brainstorm)}.")
+
+    return _run(op)
+
+
+@mcp.tool()
+def join_brainstorm(agent_key: str, brainstorm_id: int) -> str:
+    """Resume an earlier brainstorm ("let's pick up the discussion on X"): you get its notes, and the
+    conversation from now on (outside tasks) is added to it."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        brainstorm = brainstorm_service.join(db, agent, brainstorm_id)
+        return "Joined.\n" + brainstorm_service.render(db, brainstorm)
 
     return _run(op)
 

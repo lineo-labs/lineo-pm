@@ -28,6 +28,7 @@ class Agent(Base):
         task_id (int | None): Task the agent is working on.
         parent_agent_id (int | None): Master agent, for subagents.
         current_activity_id (int | None): Activity the agent is working on.
+        brainstorm_id (int | None): Brainstorm its conversation outside tasks goes to.
         status (str): "active", "idle" or "done".
         last_seen (datetime): Last activity timestamp.
         last_seen_version (int): Task version the agent was last told about.
@@ -48,6 +49,7 @@ class Agent(Base):
     parent_agent_id = Column(Integer, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
     # plain integer (no FK) to avoid an agents <-> activities cycle; cleared when an activity is removed
     current_activity_id = Column(Integer, nullable=True)
+    brainstorm_id = Column(Integer, ForeignKey("brainstorms.id", ondelete="SET NULL"), nullable=True)
     status = Column(String(16), nullable=False, default="active")
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     last_seen = Column(DateTime, nullable=False, default=datetime.utcnow)

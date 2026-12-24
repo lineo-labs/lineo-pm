@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from src.db.models import Activity, Agent, AgentEvent, Task
 from src.db.database import get_db
 from src.security import require_token
-from src.services import plan_service
+from src.services import brainstorm_service, plan_service
 
 router = APIRouter(prefix="/agent-hooks", tags=["agent-hooks"], dependencies=[Depends(require_token)])
 
@@ -77,7 +77,10 @@ def protocol(agent: Agent) -> str:
         "Before doing work — editing files, running commands that change things — if an open task below matches "
         "it, `join_task` (it also resumes where a previous session stopped, and reopens finished work you are "
         "extending); otherwise `start_task` with a clear "
-        "title and your first activities (the first one is claimed for you).\n"
+        "title and your first activities (the first one is claimed for you). Questions, research and "
+        "discussions are filed automatically as a BRAINSTORM: when ideas, decisions, open questions or references "
+        "come up, keep them with `note_ideas` (and title it once the topic is clear); `list_brainstorms` / "
+        "`join_brainstorm` pick up an earlier discussion.\n"
         "2. A task is an ordered list of ACTIVITIES. Before starting one call `claim_activity`; finish it with "
         "`complete_activity` and a short result. Add activities you discover with `add_activities`. "
         "When the whole task is done, `finish_task` with a summary (it completes your in-progress activity; "
@@ -118,7 +121,8 @@ def handle_hook(client: str, event: str, payload: dict, db: Session = Depends(ge
     )
 
     if payload.get("transcript"):
-        plan_service.add_transcript(db, agent, payload["transcript"])
+        home = brainstorm_service.conversation_home(db, agent)
+        plan_service.add_transcript(db, agent, payload["transcript"], brainstorm_id=home.id if home else None)
 
     context: str | None = None
     if event == "SessionStart":
@@ -133,10 +137,16 @@ def handle_hook(client: str, event: str, payload: dict, db: Session = Depends(ge
 
     elif event == "UserPromptSubmit":
         prompt = str(payload.get("prompt") or "").strip()
+        hint = None
         if prompt:
+            # outside an open task the request opens (or continues) the session's brainstorm
+            home = brainstorm_service.conversation_home(db, agent, new_request=True, request=prompt)
+            # a discussion that just started may be one the human had before, in another session
+            hint = brainstorm_service.suggestion(db, home, prompt) if home and brainstorm_service.is_new(db, home) else None
             plan_service.log_event(db, "prompt", f"request to {agent.name}: {prompt.splitlines()[0][:140]}", agent,
-                                   activity_id=agent.current_activity_id, payload={"prompt": prompt[:4000]})
-        context = plan_service.pending_notice(db, agent)
+                                   activity_id=None if home else agent.current_activity_id,
+                                   payload={"prompt": prompt[:4000]}, brainstorm_id=home.id if home else None)
+        context = "\n\n".join(filter(None, [plan_service.pending_notice(db, agent), hint]))
 
     elif event == "PreToolUse":
         tool_name = str(payload.get("tool_name") or "tool")

@@ -16,7 +16,7 @@ Every tool takes the caller's `agent_key` (injected by the hooks at session star
 |---|---|---|
 | `register_agent` | `name?`, `kind?`, `workspace?`, `parent_agent_key?`, `agent_key?` | Join Lineo without hooks; returns the key and the board |
 | `list_tasks` | `agent_key`, `status?`, `workspace?`, `branch?`, `session?`, `since?`, `until?` | Tasks of the agent's workspace (`'*'` for all), newest first. `status`: `open` (default), `finished`, `all` or a comma list (`todo,done`); finished tasks show their date and summary. `branch` / `session` (`'mine'` for the agent's own) filter by label; `since` / `until` (`YYYY-MM-DD` or ISO datetime, a bare `until` date includes that day) bound the last update |
-| `start_task` | `agent_key`, `title`, `description?`, `activities?: [{title, description?}]`, `claim_first?` (default true), `force?` | Create a task the agent owns, with its first activities; the first one is claimed for the agent. If an open task of the workspace looks like the same work, nothing is created and the candidates are returned (`force=true` creates it anyway) |
+| `start_task` | `agent_key`, `title`, `description?`, `activities?: [{title, description?}]`, `claim_first?` (default true), `force?`, `brainstorm_id?` | Create a task the agent owns, with its first activities; the first one is claimed for the agent. If an open task of the workspace looks like the same work, nothing is created and the candidates are returned (`force=true` creates it anyway). `brainstorm_id` links it to the brainstorm the human names |
 | `join_task` | `agent_key`, `task_id` | Work on an existing task: one the human wrote, one to resume, or a finished one to extend (it is reopened; tasks stopped by the human are refused). Takes over activities left in progress by inactive sessions and returns a handover: previous summary, notes, last results, open to-dos, last requests |
 | `get_task` | `agent_key`, `task_id?` | The task with all activities, status and owners |
 | `finish_task` | `agent_key`, `summary`, `force?` | Mark the task done with a summary; the agent's in-progress activity is completed with it. If other activities are still open (todo, blocked, waiting for approval, owned by others) the task is **not** closed and the list is returned: complete or remove them, or pass `force=true` and explain in the summary |
@@ -32,6 +32,11 @@ Every tool takes the caller's `agent_key` (injected by the hooks at session star
 | `add_activities` | `agent_key`, `activities`, `after_activity_id?` | Add activities in order |
 | `get_activity` | `agent_key`, `activity_id` | Instructions, notes and result |
 | `get_conversation` | `agent_key`, `task_id?`, `activity_id?`, `thinking?` | The human's requests and the agents' replies behind a task (yours by default, open or finished) or one activity, in time order with a heading per activity; reasoning only with `thinking=True` |
+| `note_ideas` | `agent_key`, `notes?` (`[{kind, text}]`, kind = idea · decision · question · reference), `title?` | Keep what comes out of a conversation outside tasks in the session's brainstorm (started if needed); `title` names it. Refused while on an open task (use `log_progress`) |
+| `list_brainstorms` | `agent_key`, `query?`, `workspace?`, `since?` | Earlier brainstorms with their first notes, newest first; `query` finds those about a topic |
+| `get_brainstorm` | `agent_key`, `brainstorm_id?`, `conversation?`, `thinking?` | Notes by kind and the tasks that came out of it (current one by default); with `conversation` the requests and replies |
+| `join_brainstorm` | `agent_key`, `brainstorm_id` | Continue an earlier brainstorm: its notes, and the conversation from now on goes to it |
+| `link_brainstorm` | `agent_key`, `brainstorm_id` (null unlinks), `task_id?` | Link a task (yours by default) to the brainstorm the human says it came out of |
 | `remove_activity` | `agent_key`, `activity_id`, `reason` | Remove an activity that is no longer needed; the reason is logged for the human |
 
 ## Waiting, memory, coordination

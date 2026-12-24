@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from src.db.database import SessionLocal, get_db
 from src.db.models import Activity, Agent, AgentEvent, Message, Task
-from src.schemas.agent import AgentEventOut, AgentOut, MessageCreate, MessageOut
+from src.schemas.agent import AgentEventOut, AgentOut, MessageCreate, MessageOut, SessionOut
 from src.schemas.task import (
     LabelOut,
     LabelValue,
@@ -22,7 +22,7 @@ from src.schemas.task import (
     TaskTiming,
     TaskUpdate,
 )
-from src.services import plan_service
+from src.services import brainstorm_service, plan_service
 
 router = APIRouter(tags=["tasks"])
 
@@ -115,7 +115,12 @@ def get_task_text(task_id: int, db: Session = Depends(get_db)):
 
 @router.put("/tasks/{task_id}", response_model=TaskOut)
 def update_task(task_id: int, payload: TaskUpdate, db: Session = Depends(get_db)):
-    return plan_service.edit_task(db, plan_service.get_task(db, task_id), payload.model_dump(exclude_unset=True))
+    """Edit title / description / workspace; `brainstorm_id` links the task to a brainstorm (null unlinks)."""
+    fields = payload.model_dump(exclude_unset=True)
+    task = plan_service.get_task(db, task_id)
+    if "brainstorm_id" in fields:
+        task = brainstorm_service.link_task(db, task, fields.pop("brainstorm_id"))
+    return plan_service.edit_task(db, task, fields) if fields else task
 
 
 @router.delete("/tasks/{task_id}", status_code=204)
@@ -223,6 +228,12 @@ def list_events(task_id: int, after_id: int = Query(0, ge=0), limit: int = Query
     return _events(db, task_id, after_id, limit, activity_id)
 
 
+@router.get("/tasks/{task_id}/sessions", response_model=list[SessionOut])
+def task_sessions(task_id: int, db: Session = Depends(get_db)):
+    """The client sessions that worked on the task: the one that started it, then those that resumed it."""
+    return plan_service.task_sessions(db, plan_service.get_task(db, task_id))
+
+
 @router.get("/tasks/{task_id}/conversation", response_model=list[AgentEventOut])
 def task_conversation(task_id: int, activity_id: int | None = None, thinking: bool = False,
                       db: Session = Depends(get_db)):
@@ -287,8 +298,13 @@ def _stream(request: Request, task_id: int | None, after_id: int) -> StreamingRe
     async def generator():
         cursor = after_id
         last_state = last_agents = None
+        tick = 0
         yield "retry: 2000\n\n"
         while not await request.is_disconnected():
+            # a real event now and then, so the client can tell a quiet stream from a stuck one
+            if tick % 5 == 0:
+                yield "event: ping\ndata: {}\n\n"
+            tick += 1
             state, agents_stamp, events = await run_in_threadpool(_snapshot, task_id, cursor)
             if state is None:
                 yield 'event: error\ndata: {"detail": "Task not found"}\n\n'

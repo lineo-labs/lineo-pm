@@ -18,6 +18,22 @@ import {
 import type { Activity, Agent, AgentEvent, Message, Task, TaskCard, TaskTiming } from "./types";
 
 const MAX_EVENTS = 500;
+// the server pings every few seconds: silence this long means the connection is stuck (proxy, sleep, …)
+const STALE_STREAM_MS = 15000;
+// safety net: reload the state this often even when the stream says nothing changed
+const RESYNC_MS = 15000;
+
+/** Wraps a loader so that only the latest call applies its result (an older, slower response is dropped). */
+function useLatest<T>(load: () => Promise<T>, apply: (value: T) => void) {
+  const seq = useRef(0);
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
+  return useCallback(async () => {
+    const mine = ++seq.current;
+    const value = await load();
+    if (mine === seq.current) applyRef.current(value);
+  }, [load]);
+}
 
 interface Stream {
   url: (afterId: number) => string;
@@ -26,31 +42,64 @@ interface Stream {
   onEvent: (event: AgentEvent) => void;
 }
 
-/** Subscribe to an SSE stream, starting after `lastId`; returns the connection state. */
+/** Subscribe to an SSE stream, starting after `lastId`; returns the connection state.
+
+The stream is reopened when it goes silent, and the state is reloaded periodically and when the
+page becomes visible again, so a stuck connection never leaves stale data on screen.
+*/
 function useStream(enabled: boolean, lastId: React.MutableRefObject<number>, stream: Stream, deps: unknown[]) {
   const [connected, setConnected] = useState(false);
+  const [generation, setGeneration] = useState(0);
   const handlers = useRef(stream);
   handlers.current = stream;
 
   useEffect(() => {
     if (!enabled) return;
+    let lastMessage = Date.now();
+    const alive = () => {
+      lastMessage = Date.now();
+    };
     const source = new EventSource(handlers.current.url(lastId.current));
-    source.onopen = () => setConnected(true);
+    source.onopen = () => {
+      alive();
+      setConnected(true);
+    };
     source.onerror = () => setConnected(false);
-    source.addEventListener("state", () => handlers.current.onState());
-    source.addEventListener("agents", () => handlers.current.onAgents());
+    source.addEventListener("ping", alive);
+    source.addEventListener("state", () => {
+      alive();
+      handlers.current.onState();
+    });
+    source.addEventListener("agents", () => {
+      alive();
+      handlers.current.onAgents();
+    });
     source.addEventListener("activity", (message) => {
+      alive();
       const event = toEvent(JSON.parse((message as MessageEvent).data));
       if (event.id <= lastId.current) return;
       lastId.current = event.id;
       handlers.current.onEvent(event);
     });
+    const resync = () => {
+      handlers.current.onState();
+      handlers.current.onAgents();
+    };
+    const watchdog = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastMessage > STALE_STREAM_MS) setGeneration((g) => g + 1);
+      else resync();
+    }, RESYNC_MS);
+    const onVisible = () => document.visibilityState === "visible" && resync();
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
+      window.clearInterval(watchdog);
+      document.removeEventListener("visibilitychange", onVisible);
       source.close();
       setConnected(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, ...deps]);
+  }, [enabled, generation, ...deps]);
 
   return connected;
 }
@@ -77,12 +126,12 @@ export function useBoardLive(): BoardLive {
   const [error, setError] = useState<string | null>(null);
   const lastId = useRef(0);
 
-  const loadTasks = useCallback(async () => {
-    const [t, w] = await Promise.all([fetchBoard(), fetchWorkspaces()]);
+  const fetchTasks = useCallback(() => Promise.all([fetchBoard(), fetchWorkspaces()]), []);
+  const loadTasks = useLatest(fetchTasks, ([t, w]) => {
     setTasks(t);
     setWorkspaces(w);
-  }, []);
-  const loadAgents = useCallback(async () => setAgents(await fetchAllAgents()), []);
+  });
+  const loadAgents = useLatest(fetchAllAgents, setAgents);
 
   const refresh = useCallback(async () => {
     try {
@@ -161,13 +210,17 @@ export function useTaskLive(taskId: number): TaskLive {
     };
   }, [taskId]);
 
-  const loadTask = useCallback(async () => {
-    const [t, a, m] = await Promise.all([fetchTask(taskId), fetchActivities(taskId), fetchMessages(taskId)]);
+  const fetchAll = useCallback(
+    () => Promise.all([fetchTask(taskId), fetchActivities(taskId), fetchMessages(taskId)]),
+    [taskId],
+  );
+  const loadTask = useLatest(fetchAll, ([t, a, m]) => {
     setTask(t);
     setActivities(a);
     setMessages(m);
-  }, [taskId]);
-  const loadAgents = useCallback(async () => setAgents(await fetchTaskAgents(taskId)), [taskId]);
+  });
+  const fetchAgents = useCallback(() => fetchTaskAgents(taskId), [taskId]);
+  const loadAgents = useLatest(fetchAgents, setAgents);
 
   const refresh = useCallback(async () => {
     try {

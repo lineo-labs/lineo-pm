@@ -34,8 +34,17 @@ All endpoints are under `/api`. Interactive docs (OpenAPI) are at `http://localh
 | `POST` | `/tasks/{id}/merge` | `{into_task_id}` — merge this task into another and delete it |
 | `GET` | `/tasks/{id}/agents` | Agents on the task or that worked on it |
 | `GET` | `/tasks/{id}/events?after_id=&limit=&activity_id=` | Task feed; `activity_id` narrows it to one activity (reasoning, text, tools, notes) |
+| `GET` | `/tasks/{id}/sessions` | The client sessions that worked on the task: the one that started it (`started_it`), then those that resumed it — client, first/last time, messages |
 | `GET` | `/tasks/{id}/conversation?activity_id=&thinking=` | The session conversation behind the task: requests (`prompt`) and replies (`said`, `thinking` if asked), oldest first |
 | `GET` | `/tasks/{id}/conversation.md?activity_id=&thinking=` | The same as readable text |
+| `GET` | `/brainstorms?workspace=&q=&since=&include_untitled=` | Brainstorms with notes, message count and the tasks that came out of them, newest first |
+| `GET` | `/brainstorms/{id}` | One brainstorm, with the `sessions` that started and continued it |
+| `PATCH` | `/brainstorms/{id}` | Rename (`title`) or archive (`status`: `open` / `archived`) |
+| `PUT` | `/tasks/{id}` with `brainstorm_id` | Link the task to a brainstorm (`null` unlinks) |
+| `DELETE` | `/brainstorms/{id}` | Delete it with notes and conversation (its tasks stay) |
+| `POST` | `/brainstorms/{id}/notes` | Add a note `{kind, text}` as the human |
+| `GET` | `/brainstorms/{id}/conversation?thinking=` | Its requests and replies, oldest first |
+| `GET` | `/brainstorms/{id}/conversation.md?thinking=` | Notes, tasks and conversation as text |
 | `GET` | `/tasks/{id}/messages` | Messages |
 | `POST` | `/tasks/{id}/messages` | Message from the human: `{body, to_agent_id?, activity_id?}` (no recipient = everyone) |
 | `GET` | `/tasks/{id}/stream?after_id=` | Task SSE stream |

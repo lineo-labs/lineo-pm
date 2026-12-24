@@ -15,6 +15,7 @@ class AgentEvent(Base):
         task_id (int | None): Task the event belongs to (None before an agent joins one).
         agent_id (int | None): Agent that produced it (None for the human).
         activity_id (int | None): Related activity, if any.
+        brainstorm_id (int | None): Brainstorm a conversation event outside tasks belongs to.
         type (str): Event type, e.g. "tool_call", "task_status", "plan_edit".
         summary (str): Short human readable description.
         payload (dict): Raw details.
@@ -26,6 +27,7 @@ class AgentEvent(Base):
     task_id = Column(Integer, ForeignKey("tasks.id", ondelete="CASCADE"), index=True, nullable=True)
     agent_id = Column(Integer, ForeignKey("agents.id", ondelete="SET NULL"), index=True, nullable=True)
     activity_id = Column(Integer, ForeignKey("activities.id", ondelete="SET NULL"), nullable=True)
+    brainstorm_id = Column(Integer, ForeignKey("brainstorms.id", ondelete="SET NULL"), index=True, nullable=True)
     type = Column(String(32), nullable=False)
     summary = Column(Text, nullable=False, default="")
     payload = Column(JSON, nullable=False, default=dict)

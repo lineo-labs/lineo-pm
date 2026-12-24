@@ -14,6 +14,7 @@ export interface Task {
   createdAt: Date;
   updatedAt: Date;
   summary?: string;
+  brainstormId?: number;
   labels: Label[];
 }
 
@@ -107,4 +108,41 @@ export interface TaskTiming {
   agent: number;
   perAgent: Record<number, number>;
   perActivity: Record<number, number>;
+}
+
+export type NoteKind = "idea" | "decision" | "question" | "reference";
+
+export interface BrainstormNote {
+  id: number;
+  brainstormId: number;
+  kind: NoteKind;
+  text: string;
+  agentId?: number;
+  createdAt: Date;
+}
+
+/** A conversation outside tasks (research, ideas, taking stock) and what came out of it. */
+export interface Brainstorm {
+  id: number;
+  title?: string;
+  workspace?: string;
+  session?: string;
+  status: "open" | "archived";
+  createdAt: Date;
+  updatedAt: Date;
+  messages: number;
+  notes: BrainstormNote[];
+  tasks: { id: number; title: string; status: TaskStatus }[];
+  /** Client sessions that took part: the first one started it, the others continued it. */
+  sessions: WorkSession[];
+}
+
+/** A client session that worked on a task or took part in a brainstorm. */
+export interface WorkSession {
+  session: string;
+  client?: string;
+  first: Date;
+  last: Date;
+  messages: number;
+  startedIt: boolean;
 }

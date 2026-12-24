@@ -15,7 +15,7 @@ from difflib import SequenceMatcher
 from sqlalchemy import func, or_, update
 from sqlalchemy.orm import Session
 
-from src.db.models import Activity, Agent, AgentEvent, Message, Task, TaskLabel
+from src.db.models import Activity, Agent, AgentEvent, Brainstorm, BrainstormNote, Message, Task, TaskLabel
 from src.db.models.activity import ACTIVITY_STATUSES
 from src.db.models.task import TASK_STATUSES
 
@@ -91,11 +91,16 @@ def log_event(
     activity_id: int | None = None,
     payload: dict | None = None,
     ts: datetime | None = None,
+    brainstorm_id: int | None = None,
 ) -> AgentEvent:
+    """Record an event; it goes on the agent's task unless it belongs to a brainstorm."""
+    if task_id is None and agent is not None and brainstorm_id is None:
+        task_id = agent.task_id
     event = AgentEvent(
-        task_id=task_id if task_id is not None else (agent.task_id if agent else None),
+        task_id=task_id,
         agent_id=agent.id if agent else None,
         activity_id=activity_id,
+        brainstorm_id=brainstorm_id,
         type=type,
         summary=summary,
         payload=payload or {},
@@ -195,6 +200,49 @@ def root_session(db: Session, agent: Agent) -> str:
             break
         root = parent
     return root.key.split(":")[0]
+
+
+def sessions_of(db: Session, items, first_session: str | None = None) -> list[dict]:
+    """The client sessions behind `items` ((agent_id, ts, is_message) tuples), in order of appearance.
+
+    `first_session` (e.g. the one that created the work) comes first even before it shows up in the
+    items. Each session: id, client, first/last time, number of messages; `started_it` for the first.
+    """
+    agents: dict[int, Agent | None] = {}
+    seen: dict[str, dict] = {}
+    for agent_id, ts, is_message in items:
+        if agent_id is None:
+            continue
+        if agent_id not in agents:
+            agents[agent_id] = db.get(Agent, agent_id)
+        agent = agents[agent_id]
+        if agent is None:
+            continue
+        key = root_session(db, agent)
+        item = seen.get(key)
+        if item is None:
+            root = db.query(Agent).filter(Agent.key == key).first() or agent
+            item = seen[key] = {"session": key, "client": root.kind, "first": ts, "last": ts, "messages": 0}
+        item["first"], item["last"] = min(item["first"], ts), max(item["last"], ts)
+        item["messages"] += 1 if is_message else 0
+    ordered = sorted(seen.values(), key=lambda s: (s["session"] != first_session, s["first"]))
+    for index, item in enumerate(ordered):
+        item["started_it"] = index == 0
+    return ordered
+
+
+def render_sessions(sessions: list[dict]) -> str:
+    return "Sessions: " + " · ".join(
+        f"{s['session']} ({'started it' if s['started_it'] else 'continued'}, {s['first']:%Y-%m-%d %H:%M})"
+        for s in sessions)
+
+
+def task_sessions(db: Session, task: Task) -> list[dict]:
+    """The sessions that worked on a task: the one that started it, then those that resumed it."""
+    rows = db.query(AgentEvent.agent_id, AgentEvent.ts, AgentEvent.type).filter(AgentEvent.task_id == task.id)
+    creator = db.get(Agent, task.created_by_agent_id) if task.created_by_agent_id else None
+    return sessions_of(db, ((agent_id, ts, kind in ("prompt", "said")) for agent_id, ts, kind in rows),
+                       root_session(db, creator) if creator else None)
 
 
 def parse_label(raw: str) -> tuple[str, str] | None:
@@ -300,6 +348,8 @@ def _join(db: Session, agent: Agent, task: Task) -> None:
     for sub in db.query(Agent).filter(Agent.parent_agent_id == agent.id, Agent.status == "active").all():
         sub.task_id = task.id
     _adopt_conversation(db, agent, task)
+    # from now on the conversation is the task's; after it, the next request finds a brainstorm again
+    agent.brainstorm_id = None
 
 
 def _adopt_conversation(db: Session, agent: Agent, task: Task) -> None:
@@ -317,11 +367,22 @@ def _adopt_conversation(db: Session, agent: Agent, task: Task) -> None:
     if last_prompt is None:
         return
     open_elsewhere = db.query(Task.id).filter(Task.id != task.id, Task.status.in_(OPEN_TASK_STATUSES))
-    (db.query(AgentEvent)
-     .filter(AgentEvent.agent_id == agent.id, AgentEvent.id >= last_prompt[0],
-             AgentEvent.type.in_(CONVERSATION_TYPES),
-             or_(AgentEvent.task_id.is_(None), AgentEvent.task_id.not_in(open_elsewhere)))
-     .update({AgentEvent.task_id: task.id}, synchronize_session=False))
+    adopted = (db.query(AgentEvent)
+               .filter(AgentEvent.agent_id == agent.id, AgentEvent.id >= last_prompt[0],
+                       AgentEvent.type.in_(CONVERSATION_TYPES),
+                       or_(AgentEvent.task_id.is_(None), AgentEvent.task_id.not_in(open_elsewhere))))
+    brainstorm_ids = {row[0] for row in adopted.with_entities(AgentEvent.brainstorm_id) if row[0]}
+    adopted.update({AgentEvent.task_id: task.id, AgentEvent.brainstorm_id: None}, synchronize_session=False)
+    # the request was the end of a brainstorm: link the task to it; a brainstorm left empty was just the request
+    for brainstorm_id in sorted(brainstorm_ids):
+        brainstorm = db.get(Brainstorm, brainstorm_id)
+        has_content = (db.query(AgentEvent.id).filter(AgentEvent.brainstorm_id == brainstorm_id).first()
+                       or db.query(BrainstormNote.id).filter(BrainstormNote.brainstorm_id == brainstorm_id).first())
+        if has_content:
+            task.brainstorm_id = task.brainstorm_id or brainstorm_id
+        elif brainstorm is not None and not brainstorm.title:
+            db.query(Agent).filter(Agent.brainstorm_id == brainstorm_id).update({Agent.brainstorm_id: None})
+            db.delete(brainstorm)
 
 
 STALE_AFTER = timedelta(minutes=10)
@@ -602,7 +663,13 @@ a an the and or of to in on for with from by at as per is are be it its this tha
 not no so than then when while all any each every some more less new old also only just
 add adds added adding fix fixes fixed fixing update updates updated make makes use uses using
 improve improved support supports remove removed change changes changed handle allow show shows
-get set do does done work better""".split())
+get set do does done work better
+what how why which who whom about there here can could would should will we you me my our your let lets
+il lo la gli le un una uno di da del della dei delle degli dello al alla ai alle nel nella nei nelle sul sulla
+sui con su per tra fra che chi cui non ma se come cosa questo questa questi queste quello quella sono sei siamo
+hai ha ho abbiamo essere fare fatto anche poi più già ancora molto tutto tutti tutta ogni dove quando perché
+perche quindi allora così ok vorrei voglio fai fammi puoi riesci dimmi parliamo riprendiamo discorso
+si mi ti ci vi ne pare""".split())
 
 
 def _keywords(text: str | None) -> set[str]:
@@ -663,25 +730,43 @@ def similar_tasks(
                                     .filter(Activity.task_id.in_(ids), Activity.deleted_at_version.is_(None))):
         activity_titles.setdefault(task_id, []).append(activity_title)
     labels = task_labels(db, ids)
-    heads = {t.id: _keywords(" ".join([t.title, *(label.value for label in labels.get(t.id, [])
-                                                   if label.key == "topic")])) for t in candidates}
-    bodies = {t.id: _keywords(" ".join([t.description or "", t.summary or "", *activity_titles.get(t.id, [])]))
-              for t in candidates}
-    # a word found in most tasks of the workspace (e.g. "board") tells less than a rare one
-    texts = [heads[t.id] | bodies[t.id] for t in candidates]
+    ranked = rank_similar(title, description, [
+        (t, t.title, " ".join(label.value for label in labels.get(t.id, []) if label.key == "topic"),
+         " ".join([t.description or "", t.summary or "", *activity_titles.get(t.id, [])]),
+         0.05 if branch and any(label.key == "branch" and label.value == branch for label in labels.get(t.id, []))
+         else 0.0)
+        for t in candidates
+    ])
+    return [task for _, task in ranked]
+
+
+def rank_similar(title: str, description: str | None, candidates: list[tuple], head_coverage: bool = False) -> list:
+    """Candidates that look like the same thing as `title` (+ `description`), best first.
+
+    Each candidate is (item, its title, more head text such as topics, body text, bonus). Title and head
+    words weigh fully, body words half (they never match on their own); rarer words weigh more.
+    With `head_coverage` a candidate also matches when most of its own title is in the query, which
+    suits a long query (a request) against short titles.
+    """
+    if not candidates:
+        return []
+    heads = [_keywords(f"{c[1]} {c[2]}") for c in candidates]
+    bodies = [_keywords(c[3]) for c in candidates]
+    # a word found in most candidates (e.g. "board") tells less than a rare one
+    texts = [h | b for h, b in zip(heads, bodies)]
     rarity = {w: 1.0 / sum(1 for words in texts if w in words) for words in texts for w in words}
     # the description adds words to match but also dilutes the title's: keep the better of the two
     queries = [_keywords(title)]
     if description:
         queries.append(queries[0] | _keywords(description))
     scored = []
-    for task in candidates:
-        score = max(_similarity(title, task.title),
-                    *(_content_similarity(query, heads[task.id], bodies[task.id], rarity) for query in queries))
-        if branch and any(label.key == "branch" and label.value == branch for label in labels.get(task.id, [])):
-            score += 0.05
-        scored.append((score, task))
-    return [t for score, t in sorted(scored, key=lambda x: -x[0]) if score >= SIMILARITY_THRESHOLD]
+    for candidate, head, body in zip(candidates, heads, bodies):
+        score = max(_similarity(title, candidate[1]),
+                    *(_content_similarity(query, head, body, rarity) for query in queries))
+        if head_coverage and len(head) >= 2:
+            score = max(score, _content_similarity(head, queries[-1], set(), rarity))
+        scored.append((score + candidate[4], candidate[0]))
+    return [(score, item) for score, item in sorted(scored, key=lambda x: -x[0]) if score >= SIMILARITY_THRESHOLD]
 
 
 def merge_task(db: Session, source: Task, target: Task) -> Task:
@@ -1189,12 +1274,13 @@ def _activity_at(db: Session, agent: Agent, ts: datetime) -> int | None:
     return row[0] if row else None
 
 
-def add_transcript(db: Session, agent: Agent, entries: list) -> int:
+def add_transcript(db: Session, agent: Agent, entries: list, brainstorm_id: int | None = None) -> int:
     """Store what the agent wrote and reasoned (from its transcript) as events.
 
     Entries come in batches at the next hook call (a subagent's only when it stops): with the
     transcript `ts` the event keeps the time it was written and the activity in progress then.
-    `uuid` points back to the message in the client's transcript.
+    `uuid` points back to the message in the client's transcript. With `brainstorm_id` (the agent is
+    not on an open task) the entries go to that brainstorm instead.
     """
     added = 0
     for entry in entries or []:
@@ -1205,12 +1291,13 @@ def add_transcript(db: Session, agent: Agent, entries: list) -> int:
         if not kind or not text:
             continue
         ts = _entry_time(entry.get("ts"))
-        activity_id = (_activity_at(db, agent, ts) if ts else None) or agent.current_activity_id
+        activity_id = None if brainstorm_id else (_activity_at(db, agent, ts) if ts else None) or agent.current_activity_id
         payload = {"text": text[:MAX_TRANSCRIPT_TEXT], "truncated": len(text) > MAX_TRANSCRIPT_TEXT}
         if entry.get("uuid"):
             payload["uuid"] = str(entry["uuid"])[:64]
         first_line = text.splitlines()[0][:160]
-        log_event(db, kind, f"{agent.name} · {first_line}", agent, activity_id=activity_id, payload=payload, ts=ts)
+        log_event(db, kind, f"{agent.name} · {first_line}", agent, activity_id=activity_id, payload=payload, ts=ts,
+                  brainstorm_id=brainstorm_id)
         added += 1
     if added:
         db.commit()
@@ -1510,31 +1597,42 @@ MAX_CONVERSATION_CHARS = 24000
 MAX_CONVERSATION_MESSAGE = 3000
 
 
-def render_conversation(db: Session, task: Task, events: list[AgentEvent], activity: Activity | None = None) -> str:
-    """Conversation as text: who said what and when, with a heading where the activity changes."""
-    scope = f"activity #{activity.id} {activity.title}" if activity else f"task #{task.id} {task.title}"
-    if not events:
-        return f"No conversation recorded for {scope}."
+def conversation_lines(db: Session, events: list[AgentEvent], heading=None, more_hint: str = "") -> list[str]:
+    """`[time] who: text` lines; `heading(event)` returns a section title where it changes."""
     names = {a.id: a.name for a in db.query(Agent).filter(Agent.id.in_({e.agent_id for e in events if e.agent_id}))}
-    titles = dict(db.query(Activity.id, Activity.title).filter(Activity.task_id == task.id).all())
-    lines, used, current = [f"CONVERSATION — {scope}:"], 0, -1
+    lines, used, current = [], 0, object()
     for index, event in enumerate(events):
-        if activity is None and event.activity_id != current:
-            current = event.activity_id
-            heading = f"#{current} {titles.get(current, '')}".rstrip() if current else "outside activities"
-            lines.append(f"\n── {heading} ──")
+        if heading is not None and heading(event) != current:
+            current = heading(event)
+            lines.append(f"\n── {current} ──")
         text = conversation_text(event).strip()
         if len(text) > MAX_CONVERSATION_MESSAGE:
             text = text[:MAX_CONVERSATION_MESSAGE] + " […]"
         if used + len(text) > MAX_CONVERSATION_CHARS:
-            lines.append(f"\n… {len(events) - index} more messages: pass activity_id to read one activity.")
+            lines.append(f"\n… {len(events) - index} more messages{more_hint}.")
             break
         used += len(text)
         who = "human" if event.type == "prompt" else names.get(event.agent_id, "agent")
         if event.type == "thinking":
             who += " (thinking)"
         lines.append(f"[{event.ts:%Y-%m-%d %H:%M}] {who}: {text}")
-    return "\n".join(lines)
+    return lines
+
+
+def render_conversation(db: Session, task: Task, events: list[AgentEvent], activity: Activity | None = None) -> str:
+    """Conversation as text: who said what and when, with a heading where the activity changes."""
+    scope = f"activity #{activity.id} {activity.title}" if activity else f"task #{task.id} {task.title}"
+    if not events:
+        return f"No conversation recorded for {scope}."
+    titles = dict(db.query(Activity.id, Activity.title).filter(Activity.task_id == task.id).all())
+
+    def heading(event: AgentEvent) -> str:
+        current = event.activity_id
+        return f"#{current} {titles.get(current, '')}".rstrip() if current else "outside activities"
+
+    return "\n".join([f"CONVERSATION — {scope}:",
+                      *conversation_lines(db, events, None if activity else heading,
+                                          ": pass activity_id to read one activity")])
 
 
 def activity_notes(db: Session, activity_id: int, limit: int = 10) -> list[AgentEvent]:

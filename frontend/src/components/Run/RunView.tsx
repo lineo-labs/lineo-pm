@@ -1,13 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 
-import { deleteTask, exportActivitiesUrl, taskAction, updateTask, type TaskAction } from "../../lib/api";
+import {
+  deleteTask,
+  exportActivitiesUrl,
+  fetchBrainstorm,
+  fetchBrainstorms,
+  fetchTaskSessions,
+  taskAction,
+  updateTask,
+  type TaskAction,
+} from "../../lib/api";
 import { TASK_STATUS_LABEL, formatSeconds, isLive, isTyping, timeAgo } from "../../lib/format";
 import { useTaskLive } from "../../lib/useLive";
-import type { Task } from "../../lib/types";
+import type { Brainstorm, Task, WorkSession } from "../../lib/types";
 import { Avatar } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
 import { LabelChips } from "../ui/LabelChips";
 import { Menu, MenuItem } from "../ui/Menu";
+import { SessionChips } from "../ui/SessionChip";
 import { TaskStatusIcon } from "../ui/StatusIcon";
 import { useToast } from "../ui/Toast";
 import { ActivityDrawer } from "./ActivityDrawer";
@@ -24,6 +34,7 @@ interface TaskViewProps {
   onBack: () => void;
   onDeleted: () => void;
   onOpenTask: (id: number) => void;
+  onOpenBrainstorm: (id: number) => void;
 }
 
 type Tab = "activities" | "timeline";
@@ -35,7 +46,7 @@ const ACTION_TOAST: Record<TaskAction, string> = {
   reopen: "Reopened",
 };
 
-export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask }: TaskViewProps) => {
+export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask, onOpenBrainstorm }: TaskViewProps) => {
   const live = useTaskLive(taskId);
   const toast = useToast();
   const [selectedAgentId, setSelectedAgentId] = useState<number | undefined>();
@@ -239,20 +250,7 @@ export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask }: TaskVie
             </span>
           )}
           <span className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-faint">
-            <LabelChips
-              labels={task.labels}
-              keys={["branch", "model", "client", "session"]}
-              max={10}
-              onSelect={async (label) => {
-                if (label.key !== "session") return;
-                try {
-                  await navigator.clipboard.writeText(label.value);
-                  toast(`Session id copied: ${label.value}`, "success");
-                } catch {
-                  toast(label.value, "info");
-                }
-              }}
-            />
+            <LabelChips labels={task.labels} keys={["branch", "model", "client"]} max={10} />
             {task.createdBy === "agent" ? "Started by an agent" : "Written by you"} · updated {timeAgo(task.updatedAt, now)}
           </span>
         </div>
@@ -261,6 +259,35 @@ export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask }: TaskVie
             <span className="mb-0.5 block text-2xs font-semibold uppercase tracking-wider text-st-done/80">Summary</span>
             {task.summary}
           </div>
+        )}
+        <TaskSessions taskId={task.id} version={task.version} />
+        {task.brainstormId == null ? (
+          <BrainstormPicker
+            workspace={task.workspace}
+            onPick={async (brainstorm) => {
+              try {
+                await updateTask(task.id, { brainstorm_id: brainstorm.id });
+                await live.refresh();
+                toast(`Linked to “${brainstorm.title || "Untitled discussion"}”`, "success");
+              } catch (err) {
+                onError(err instanceof Error ? err.message : "API error");
+              }
+            }}
+          />
+        ) : (
+          <BrainstormOrigin
+            id={task.brainstormId}
+            onOpen={onOpenBrainstorm}
+            onUnlink={async () => {
+              try {
+                await updateTask(task.id, { brainstorm_id: null });
+                await live.refresh();
+                toast("Unlinked from the brainstorm", "success");
+              } catch (err) {
+                onError(err instanceof Error ? err.message : "API error");
+              }
+            }}
+          />
         )}
       </header>
 
@@ -467,3 +494,130 @@ const ProgressBar = ({ total, done, in_progress, blocked, waiting }: ProgressBar
     </div>
   );
 };
+
+/** The discussion this task came out of. */
+const BrainstormOrigin = ({ id, onOpen, onUnlink }: { id: number; onOpen: (id: number) => void; onUnlink: () => void }) => {
+  const [title, setTitle] = useState<string | undefined>();
+  useEffect(() => {
+    let cancelled = false;
+    fetchBrainstorm(id)
+      .then((b) => !cancelled && setTitle(b.title || "Untitled discussion"))
+      .catch(() => !cancelled && setTitle(undefined));
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+  return (
+    <span className="mt-3 inline-flex max-w-full items-center rounded-lg border border-accent/20 bg-accent/[0.06] text-xs text-accent-fg">
+      <button
+        type="button"
+        onClick={() => onOpen(id)}
+        className="inline-flex min-w-0 items-center gap-1.5 rounded-l-lg py-1 pl-2.5 pr-1.5 transition-colors hover:bg-accent/10"
+        title="Open the brainstorm this task came out of"
+      >
+        <Icon name="brain" size={13} />
+        <span className="text-fg-subtle">Came out of</span>
+        <span className="truncate font-medium">{title ?? "a brainstorm"}</span>
+        <Icon name="chevronRight" size={12} />
+      </button>
+      <button
+        type="button"
+        onClick={() => confirm("Unlink this task from the brainstorm? The brainstorm stays.") && onUnlink()}
+        className="rounded-r-lg border-l border-accent/20 px-1.5 py-1 text-fg-subtle transition-colors hover:bg-accent/10 hover:text-fg"
+        title="Not related: unlink"
+        aria-label="Unlink from the brainstorm"
+      >
+        <Icon name="x" size={12} />
+      </button>
+    </span>
+  );
+};
+
+/** The sessions that worked on the task, refreshed when the task changes. */
+const TaskSessions = ({ taskId, version }: { taskId: number; version: number }) => {
+  const [sessions, setSessions] = useState<WorkSession[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    fetchTaskSessions(taskId)
+      .then((data) => !cancelled && setSessions(data))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [taskId, version]);
+  return <SessionChips sessions={sessions} className="mt-2" />;
+};
+
+/** Link the task to the brainstorm it came out of, chosen by the human. */
+const BrainstormPicker = ({ workspace, onPick }: { workspace?: string; onPick: (brainstorm: Brainstorm) => void }) => (
+  <Menu
+    trigger={({ toggle }) => (
+      <button
+        type="button"
+        onClick={toggle}
+        className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-dashed border-line/15 px-2.5 py-1 text-xs text-fg-subtle transition-colors hover:border-accent/40 hover:text-accent-fg"
+        title="Say which brainstorm this task came out of"
+      >
+        <Icon name="brain" size={13} />
+        Link to a brainstorm
+      </button>
+    )}
+  >
+    {(close) => (
+      <BrainstormChoices
+        workspace={workspace}
+        onPick={(b) => {
+          close();
+          onPick(b);
+        }}
+      />
+    )}
+  </Menu>
+);
+
+const BrainstormChoices = ({ workspace, onPick }: { workspace?: string; onPick: (brainstorm: Brainstorm) => void }) => {
+  const [items, setItems] = useState<Brainstorm[] | null>(null);
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    fetchBrainstorms({ workspace })
+      .then((data) => !cancelled && setItems(data))
+      .catch(() => !cancelled && setItems([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [workspace]);
+  const q = query.trim().toLowerCase();
+  const shown = (items ?? []).filter(
+    (b) => !q || (b.title ?? "").toLowerCase().includes(q) || b.notes.some((n) => n.text.toLowerCase().includes(q)),
+  );
+  return (
+    <div className="w-80">
+      <input
+        autoFocus
+        className="field mb-1 h-8 py-1 text-xs"
+        placeholder="Find a brainstorm…"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <div className="scroll-thin max-h-72 overflow-y-auto">
+        {items === null ? (
+          <div className="skeleton m-1 h-8" />
+        ) : shown.length === 0 ? (
+          <p className="px-2 py-2 text-xs text-fg-subtle">{items.length ? "No brainstorm matches." : "No brainstorms yet."}</p>
+        ) : (
+          shown.map((b) => (
+            <MenuItem key={b.id} onSelect={() => onPick(b)}>
+              <Icon name="brain" size={13} className="shrink-0 text-accent-fg" />
+              <span className="min-w-0 flex-1 truncate">{b.title || "Untitled discussion"}</span>
+              <span className="shrink-0 text-2xs text-fg-faint">
+                {b.notes.length} notes · #{b.id}
+              </span>
+            </MenuItem>
+          ))
+        )}
+      </div>
+    </div>
+  );
+};
+

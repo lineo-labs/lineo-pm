@@ -1,4 +1,16 @@
-import type { Activity, ActivityStatus, Agent, AgentEvent, Message, Task, TaskCard, TaskTiming } from "./types";
+import type {
+  Activity,
+  ActivityStatus,
+  Agent,
+  AgentEvent,
+  Brainstorm,
+  Message,
+  NoteKind,
+  Task,
+  TaskCard,
+  TaskTiming,
+  WorkSession,
+} from "./types";
 
 export const API_BASE = import.meta.env.VITE_API_BASE ?? "/api";
 
@@ -41,6 +53,7 @@ export const toTask = (d: any): Task => ({
   createdAt: utc(d.created_at)!,
   updatedAt: utc(d.updated_at)!,
   summary: opt(d.summary),
+  brainstormId: opt(d.brainstorm_id),
   labels: d.labels ?? [],
 });
 
@@ -144,7 +157,10 @@ export const fetchTaskTiming = async (id: number): Promise<TaskTiming> => {
     perActivity: d.per_activity,
   };
 };
-export const updateTask = async (id: number, changes: { title?: string; description?: string | null; workspace?: string | null }) =>
+export const updateTask = async (
+  id: number,
+  changes: { title?: string; description?: string | null; workspace?: string | null; brainstorm_id?: number | null },
+) =>
   toTask(await request(`/tasks/${id}`, { method: "PUT", body: JSON.stringify(changes) }));
 export const deleteTask = (id: number) => request<void>(`/tasks/${id}`, { method: "DELETE" });
 export type TaskAction = "pause" | "resume" | "cancel" | "reopen";
@@ -183,6 +199,9 @@ export const exportActivitiesUrl = (taskId: number) => `${API_BASE}/tasks/${task
 // Agents, activity feed, messages
 export const fetchTaskAgents = async (taskId: number) =>
   (await request<unknown[]>(`/tasks/${taskId}/agents`)).map(toAgent);
+export const fetchTaskSessions = async (taskId: number) =>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (await request<any[]>(`/tasks/${taskId}/sessions`)).map(toSession);
 export const fetchTaskEvents = async (taskId: number, activityId?: number) =>
   (
     await request<unknown[]>(`/tasks/${taskId}/events?limit=${activityId ? 2000 : 400}${activityId ? `&activity_id=${activityId}` : ""}`)
@@ -239,3 +258,53 @@ export const fetchDigestMarkdown = async (days: number, workspace?: string) => {
   if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
   return response.text();
 };
+
+// Brainstorms
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const toBrainstorm = (d: any): Brainstorm => ({
+  id: d.id,
+  title: opt(d.title),
+  workspace: opt(d.workspace),
+  session: opt(d.session),
+  status: d.status,
+  createdAt: utc(d.created_at)!,
+  updatedAt: utc(d.updated_at)!,
+  messages: d.messages ?? 0,
+  notes: (d.notes ?? []).map((n: any) => ({
+    id: n.id,
+    brainstormId: n.brainstorm_id,
+    kind: n.kind,
+    text: n.text,
+    agentId: opt(n.agent_id),
+    createdAt: utc(n.created_at)!,
+  })),
+  tasks: d.tasks ?? [],
+  sessions: (d.sessions ?? []).map(toSession),
+});
+const toSession = (s: any): WorkSession => ({
+  session: s.session,
+  client: opt(s.client),
+  first: utc(s.first)!,
+  last: utc(s.last)!,
+  messages: s.messages ?? 0,
+  startedIt: Boolean(s.started_it),
+});
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+export const fetchBrainstorms = async (options: { workspace?: string; q?: string; includeUntitled?: boolean } = {}) => {
+  const params = new URLSearchParams();
+  if (options.workspace) params.set("workspace", options.workspace);
+  if (options.q) params.set("q", options.q);
+  if (options.includeUntitled) params.set("include_untitled", "true");
+  const query = params.toString();
+  return (await request<unknown[]>(`/brainstorms${query ? `?${query}` : ""}`)).map(toBrainstorm);
+};
+export const fetchBrainstorm = async (id: number) => toBrainstorm(await request(`/brainstorms/${id}`));
+export const updateBrainstorm = async (id: number, changes: { title?: string | null; status?: Brainstorm["status"] }) =>
+  toBrainstorm(await request(`/brainstorms/${id}`, { method: "PATCH", body: JSON.stringify(changes) }));
+export const deleteBrainstorm = (id: number) => request<void>(`/brainstorms/${id}`, { method: "DELETE" });
+export const addBrainstormNote = (id: number, kind: NoteKind, text: string) =>
+  post(`/brainstorms/${id}/notes`, { kind, text });
+export const fetchBrainstormConversation = async (id: number, thinking = false) =>
+  (await request<unknown[]>(`/brainstorms/${id}/conversation${thinking ? "?thinking=true" : ""}`)).map(toEvent);
+

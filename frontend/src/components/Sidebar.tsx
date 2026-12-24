@@ -11,12 +11,25 @@ interface SidebarProps {
   onWorkspace: (workspace?: string) => void;
   onBoard: () => void;
   onDigest: () => void;
-  route: "board" | "digest" | "task";
+  onBrainstorms: () => void;
+  route: "board" | "digest" | "task" | "brainstorms" | "brainstorm";
   onConnect: () => void;
   now: number;
 }
 
-export const Sidebar = ({ tasks, agents, workspaces, workspace, onWorkspace, onBoard, onDigest, route, onConnect, now }: SidebarProps) => {
+export const Sidebar = ({
+  tasks,
+  agents,
+  workspaces,
+  workspace,
+  onWorkspace,
+  onBoard,
+  onDigest,
+  onBrainstorms,
+  route,
+  onConnect,
+  now,
+}: SidebarProps) => {
   const open = (ws?: string) =>
     tasks.filter((t) => (ws ? t.workspace === ws : true) && ["todo", "in_progress", "paused"].includes(t.status)).length;
   const waiting = tasks.reduce((n, t) => n + t.waitingApproval + (t.status === "paused" ? 1 : 0), 0);
@@ -47,7 +60,7 @@ export const Sidebar = ({ tasks, agents, workspaces, workspace, onWorkspace, onB
 
       <nav className="flex flex-col gap-px px-2">
         <Item
-          active={!workspace && route !== "digest"}
+          active={!workspace && (route === "board" || route === "task")}
           onClick={() => {
             onWorkspace(undefined);
             onBoard();
@@ -55,6 +68,12 @@ export const Sidebar = ({ tasks, agents, workspaces, workspace, onWorkspace, onB
           icon={<Icon name="layers" size={15} />}
           label="Board"
           count={open()}
+        />
+        <Item
+          active={route === "brainstorms" || route === "brainstorm"}
+          onClick={onBrainstorms}
+          icon={<Icon name="brain" size={15} />}
+          label="Brainstorms"
         />
         <Item active={route === "digest"} onClick={onDigest} icon={<Icon name="list" size={15} />} label="Digest" />
       </nav>
@@ -87,7 +106,7 @@ export const Sidebar = ({ tasks, agents, workspaces, workspace, onWorkspace, onB
             active={workspace === ws}
             onClick={() => {
               onWorkspace(ws);
-              if (route === "task") onBoard();
+              if (route === "task" || route === "brainstorm") onBoard();
             }}
             icon={<Icon name="folder" size={15} />}
             label={ws}

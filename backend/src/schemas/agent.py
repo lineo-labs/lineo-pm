@@ -57,3 +57,14 @@ class MessageOut(BaseModel):
     sender: str
     body: str
     created_at: datetime
+
+
+class SessionOut(BaseModel):
+    """A client session that took part in a task or a brainstorm: `started_it` for the first one."""
+
+    session: str
+    client: Optional[str] = None
+    first: datetime
+    last: datetime
+    messages: int = 0
+    started_it: bool = False

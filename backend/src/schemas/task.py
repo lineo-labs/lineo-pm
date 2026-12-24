@@ -27,6 +27,7 @@ class TaskUpdate(BaseModel):
     title: Optional[str] = Field(None, min_length=1, max_length=255)
     description: Optional[str] = None
     workspace: Optional[str] = None
+    brainstorm_id: Optional[int] = None  # null unlinks the task from the brainstorm it came out of
 
 
 class TaskMerge(BaseModel):
@@ -48,6 +49,7 @@ class TaskOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     summary: Optional[str] = None
+    brainstorm_id: Optional[int] = None
 
 
 class LabelOut(BaseModel):

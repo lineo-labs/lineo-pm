@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 
 import { AppShell } from "./components/AppShell";
 import { Board } from "./components/Board/Board";
+import { BrainstormList } from "./components/Brainstorms/BrainstormList";
+import { BrainstormView } from "./components/Brainstorms/BrainstormView";
 import { Digest } from "./components/Digest/Digest";
 import { ConnectAgents } from "./components/Run/ConnectAgents";
 import { TaskView } from "./components/Run/RunView";
@@ -11,11 +13,20 @@ import { Modal } from "./components/ui/Modal";
 import { ToastProvider } from "./components/ui/Toast";
 import { useBoardLive } from "./lib/useLive";
 
-type Route = { name: "board" } | { name: "digest" } | { name: "task"; id: number };
+type Route =
+  | { name: "board" }
+  | { name: "digest" }
+  | { name: "task"; id: number }
+  | { name: "brainstorms" }
+  | { name: "brainstorm"; id: number };
 
 const parseHash = (): Route => {
-  if (window.location.hash.startsWith("#/digest")) return { name: "digest" };
-  const match = window.location.hash.match(/^#\/task\/(\d+)/);
+  const hash = window.location.hash;
+  if (hash.startsWith("#/digest")) return { name: "digest" };
+  if (hash.startsWith("#/brainstorms")) return { name: "brainstorms" };
+  const brainstorm = hash.match(/^#\/brainstorm\/(\d+)/);
+  if (brainstorm) return { name: "brainstorm", id: Number(brainstorm[1]) };
+  const match = hash.match(/^#\/task\/(\d+)/);
   return match ? { name: "task", id: Number(match[1]) } : { name: "board" };
 };
 
@@ -68,6 +79,12 @@ export const App = () => {
   const openDigest = () => {
     window.location.hash = "#/digest";
   };
+  const openBrainstorms = () => {
+    window.location.hash = "#/brainstorms";
+  };
+  const openBrainstorm = (id: number) => {
+    window.location.hash = `#/brainstorm/${id}`;
+  };
 
   const waiting = board.tasks.reduce((n, t) => n + t.waitingApproval, 0);
   useEffect(() => {
@@ -88,7 +105,19 @@ export const App = () => {
       </div>
     </div>
   ) : route.name === "task" ? (
-    <TaskView key={route.id} taskId={route.id} now={now} onBack={openBoard} onDeleted={openBoard} onOpenTask={openTask} />
+    <TaskView
+      key={route.id}
+      taskId={route.id}
+      now={now}
+      onBack={openBoard}
+      onDeleted={openBoard}
+      onOpenTask={openTask}
+      onOpenBrainstorm={openBrainstorm}
+    />
+  ) : route.name === "brainstorm" ? (
+    <BrainstormView key={route.id} brainstormId={route.id} agents={board.agents} now={now} onBack={openBrainstorms} onOpenTask={openTask} />
+  ) : route.name === "brainstorms" ? (
+    <BrainstormList workspace={workspace} now={now} onOpen={openBrainstorm} onOpenTask={openTask} />
   ) : route.name === "digest" ? (
     <Digest workspace={workspace} now={now} onOpenTask={openTask} />
   ) : (
@@ -107,6 +136,7 @@ export const App = () => {
             onWorkspace={setWorkspace}
             onBoard={openBoard}
             onDigest={openDigest}
+            onBrainstorms={openBrainstorms}
             route={route.name}
             onConnect={() => setConnectOpen(true)}
             now={now}
