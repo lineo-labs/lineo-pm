@@ -1,0 +1,76 @@
+---
+title: Backend
+---
+
+# Backend
+
+Python 3.11, FastAPI, SQLAlchemy 2 (sync sessions), Alembic, Pydantic v2, the official `mcp` SDK. PostgreSQL in Docker; SQLite works for tests and local runs.
+
+## Layout
+
+```
+backend/
+├── backend_main.py          # app: lifespan (migrate, MCP session manager), CORS, /mcp mount
+├── alembic/versions/        # 0001–0005 board, checkpoints, labels · 0006 brainstorms · 0007 threads
+│                            # 0008 distillation · 0009 knowledge pages · 0010–0011 token usage
+├── src/
+│   ├── setup.py             # settings (DATABASE_URL, LINEO_TOKEN, CORS_ORIGINS, MCP_ALLOWED_HOSTS…)
+│   ├── db/models/           # Task, Activity, Agent, AgentEvent, Message, TaskLabel,
+│   │                        # Brainstorm(+Note), Thread(+Note, +Brainstorm link),
+│   │                        # KnowledgePage(+Item, +Revision), TokenUsage, LineoTraffic
+│   ├── services/
+│   │   ├── plan_service.py        # tasks, activities, agents, holds, notices, conversation, similarity
+│   │   ├── brainstorm_service.py  # discussions outside tasks: filing, topic check, distillation, clean-up
+│   │   ├── thread_service.py      # lines of work: the line, notes, feeding brainstorms, agent context
+│   │   ├── knowledge_service.py   # knowledge pages: agent updates, related pages, Markdown
+│   │   ├── usage_service.py       # tokens per reply and Lineo's own traffic
+│   │   └── digest_service.py      # what changed in a period, across everything
+│   ├── routers/
+│   │   ├── tasks.py         # board, task actions, agents, events, messages, sessions, usage, digest, SSE
+│   │   ├── activities.py    # activities CRUD, reorder, approve/reject, CSV export
+│   │   ├── brainstorms.py   # brainstorms, notes, conversation, clean-up
+│   │   ├── threads.py       # threads, the line, notes, brainstorm links, brainstorm → thread
+│   │   ├── knowledge.py     # pages, Markdown export, pages of a task
+│   │   ├── agent_hooks.py   # /api/agent-hooks/{client}/{event}
+│   │   └── onboarding.py    # /setup pages and integration files
+│   ├── mcp_server/server.py # MCP tools (each measured for Lineo's share)
+│   ├── schemas/             # Pydantic DTOs
+│   └── security/            # LINEO_TOKEN check
+└── tests/                   # pytest, one file per area
+```
+
+## Services
+
+Every rule lives in a service, shared by REST, MCP and hooks. Domain errors are `PlanError` (400), `NotFound` (404) and `Conflict` (409); REST maps them to HTTP responses and MCP to tool errors.
+
+**`plan_service`** — the board:
+
+- tasks: `create_task`, `join_task` (adopts the request that led to the task), `set_task_status`, `finish_task`, `board`, `merge_task`;
+- activities: `create_activity`, `edit_activity`, `delete_activity` (tombstone), `reorder_activities`;
+- agent work: `next_activity`, `claim_activity` (atomic conditional update), `complete_activity`;
+- checkpoints and holds: `request_approval`, `approve_activity`, `reject_activity`, `hold_reason`;
+- tracking: `changes_since`, `pending_notice`, `set_todos`, `add_transcript` (filed by time under the activity of that moment), messages, `task_timing`, `task_sessions`;
+- similarity: `rank_similar` — keywords weighted by rarity, title/head full weight, body half — used by tasks, brainstorms, threads and pages;
+- rendering of the text agents read: `render_task`, `render_board`, `render_agent_status`, `render_conversation`.
+
+**`brainstorm_service`** — `conversation_home` decides where a request outside tasks goes (the session's brainstorm if it `continues` it, a new one otherwise); `note_for_agent` keeps and distills notes (incremental cursor); `stop_nudge`, `topic_change_hint` and `task_hint` ask the agent to distill; `similar`/`suggestion` point a new session to an earlier discussion; `cleanup` removes the empty ones.
+
+**`thread_service`** — the line (`add_task`, `plan`, `reorder`, `set_thread`), notes, brainstorm links, `from_brainstorm`; `context_for(task)` is what an agent on a thread's task gets; `finish_reminder` asks it to update the summary.
+
+**`knowledge_service`** — `update_page` (agents only; each call a revision sourced to the task), `for_task` (related pages), `context_for`/`finish_reminder`, `markdown`/`markdown_all`.
+
+**`usage_service`** — `add_usage` (one row per reply, by message id), `track`/`track_tool` (Lineo's traffic, tokens ≈ chars/4), `totals`, `breakdown`.
+
+**`digest_service`** — `digest` (threads that moved, other work, decisions, pages, discussions, open questions, totals) and `markdown`.
+
+## Live updates
+
+`GET /api/stream` (board) and `GET /api/tasks/{id}/stream` (task) are Server-Sent Event streams. Each second they check a state stamp (task version/status, board size and last update, agents' last seen) and new events, and emit `state`, `agents` and `activity` events, plus a `ping` every few seconds so clients can tell a quiet stream from a stuck one. Polling the database keeps it correct with several workers.
+
+## Tests
+
+```bash
+cd backend && uv run --group dev pytest
+```
+
+Tests run against a temporary SQLite database migrated with Alembic, including a conversion from the original scenario-based schema.

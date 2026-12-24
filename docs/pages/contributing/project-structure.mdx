@@ -1,0 +1,34 @@
+---
+title: Project Structure
+---
+
+# Project Structure
+
+```
+lineo-pm/
+├── backend/                 # FastAPI app, MCP server, Alembic migrations, tests
+├── frontend/                # React + Vite web UI
+├── integrations/
+│   ├── claude-code/         # Claude Code plugin: hooks.json, scripts/lineo-hook.mjs, .mcp.json
+│   └── opencode/            # opencode plugin (lineo.js) and example config
+├── docs/                    # this documentation (Nextra)
+└── docker-compose.dev.yml   # postgres, backend, ui, docs
+```
+
+| Where | What |
+|---|---|
+| `backend/src/services/plan_service.py` | Domain logic: tasks, activities, claims, holds, change tracking, conversation, similarity, rendering for agents |
+| `backend/src/services/brainstorm_service.py`, `thread_service.py`, `knowledge_service.py` | Brainstorms (filing, distillation), threads (the line, agent context), knowledge pages |
+| `backend/src/services/usage_service.py`, `digest_service.py` | Tokens and Lineo's share; what changed in a period |
+| `backend/src/mcp_server/server.py` | MCP tools |
+| `backend/src/routers/agent_hooks.py` | Hook handling: registration, injection, holds |
+| `backend/src/routers/tasks.py`, `activities.py` | REST API and SSE streams |
+| `backend/src/routers/brainstorms.py`, `threads.py`, `knowledge.py` | REST API for brainstorms, threads and knowledge pages |
+| `backend/src/routers/onboarding.py` | `/setup` pages |
+| `backend/alembic/versions/` | Schema migrations, run on startup |
+| `frontend/src/components/Board/` | Board view |
+| `frontend/src/components/Run/` | Task view and activity detail |
+| `frontend/src/components/Threads/`, `Brainstorms/`, `Knowledge/`, `Digest/` | Threads, brainstorms, knowledge pages, digest |
+| `frontend/src/lib/useLive.ts` | Live data hooks |
+
+See [Backend](/architecture/backend) and [Frontend](/architecture/frontend) for details.

@@ -1,72 +1,112 @@
-@import "react-day-picker/dist/style.css";
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
   color-scheme: dark;
+  --canvas: 9 9 11;
+  --surface: 17 17 20;
+  --surface-2: 23 23 27;
+  --surface-3: 32 32 38;
+  --line: 255 255 255;
+  --fg: 236 236 241;
+  --fg-muted: 166 166 178;
+  --fg-subtle: 118 118 132;
+  --fg-faint: 72 72 84;
+  --accent: 133 118 255;
+  --accent-soft: 133 118 255;
+  --accent-fg: 196 189 255;
+  --st-todo: 118 118 132;
+  --st-progress: 74 178 255;
+  --st-blocked: 255 132 92;
+  --st-done: 61 214 140;
+  --st-danger: 255 99 120;
+  --st-hold: 255 190 70;
 }
 
-html,
-body {
-  margin: 0;
-  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
-  overflow-x: hidden;
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-canvas font-sans text-base text-fg antialiased;
+    font-feature-settings: "cv11", "ss01", "ss03";
+    margin: 0;
+  }
+  * {
+    @apply border-line/[0.07];
+  }
+  ::selection {
+    background: rgb(var(--accent) / 0.35);
+  }
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent) / 0.7);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  input,
+  textarea,
+  select {
+    @apply bg-transparent;
+  }
 }
 
-* {
-  box-sizing: border-box;
+@layer components {
+  .field {
+    @apply w-full rounded-lg border border-line/10 bg-surface-2 px-3 py-2 text-sm text-fg placeholder:text-fg-subtle
+      transition-colors hover:border-line/[0.14] focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20;
+  }
+  .btn {
+    @apply inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 h-8 text-sm font-medium
+      transition-all duration-150 disabled:pointer-events-none disabled:opacity-40 active:scale-[0.98];
+  }
+  .btn-primary {
+    @apply btn bg-accent text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(0_0_0/0.4)] hover:brightness-110;
+  }
+  .btn-secondary {
+    @apply btn border border-line/10 bg-surface-2 text-fg hover:border-line/[0.16] hover:bg-surface-3;
+  }
+  .btn-ghost {
+    @apply btn text-fg-muted hover:bg-line/[0.06] hover:text-fg;
+  }
+  .btn-icon {
+    @apply inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-line/[0.07] hover:text-fg;
+  }
+  .kbd {
+    @apply inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-line/10 bg-surface-3 px-1 font-mono text-2xs text-fg-subtle;
+  }
+  .panel-title {
+    @apply text-2xs font-semibold uppercase tracking-[0.08em] text-fg-subtle;
+  }
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--line) / 0.1) transparent;
+  }
+  .skeleton {
+    @apply rounded-md;
+    background: linear-gradient(90deg, rgb(var(--line) / 0.04) 25%, rgb(var(--line) / 0.08) 50%, rgb(var(--line) / 0.04) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.6s linear infinite;
+  }
 }
 
-.rdp-dark {
-  --rdp-accent-color: #6366f1;
-  --rdp-background-color: rgba(99, 102, 241, 0.2);
-  --rdp-outline: 2px solid rgba(99, 102, 241, 0.6);
-  --rdp-outline-selected: 2px solid rgba(99, 102, 241, 0.9);
-  color: #e2e8f0;
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
 }
 
-.rdp-dark .rdp-day {
-  color: #e2e8f0;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
-
-.rdp-dark .rdp-day_selected,
-.rdp-dark .rdp-day_range_start,
-.rdp-dark .rdp-day_range_end {
-  background-color: rgba(99, 102, 241, 0.6);
-  color: #0f172a;
-}
-
-.rdp-dark .rdp-day_range_middle {
-  background-color: rgba(99, 102, 241, 0.2);
-  color: #e2e8f0;
-}
-
-/* Custom Gantt-like scrollbar for expandable lists and timeline */
-.scrollbar-gantt {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(99,102,241,0.6) transparent;
-}
-
-.scrollbar-gantt::-webkit-scrollbar {
-  height: 10px;
-  width: 10px;
-}
-
-.scrollbar-gantt::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.scrollbar-gantt::-webkit-scrollbar-thumb {
-  background: rgba(99, 102, 241, 0.6);
-  border-radius: 9999px;
-  border: 3px solid transparent;
-  background-clip: padding-box;
-  box-shadow: 0 2px 6px rgba(99,102,241,0.18), inset 0 0 0 1px rgba(255,255,255,0.03);
-}
-
-.scrollbar-gantt:hover::-webkit-scrollbar-thumb {
-  background: rgba(99, 102, 241, 0.75);
-}
-

@@ -1,0 +1,82 @@
+---
+title: Board & Tasks
+---
+
+# Board & Tasks
+
+The **board** is the list of everything your agents are doing. Each card is a **task**: one piece of work, like "Add input validation to the signup form".
+
+## Where tasks come from
+
+- **From agents.** When an agent receives a request, it puts it on the board with `start_task`, usually with a first list of activities. You don't have to prepare anything.
+- **From you.** Press **New task** and describe the work (optionally with activities and checkpoints). Agents of the same workspace see it at session start and pick it up with `join_task`.
+
+At session start every agent sees the open tasks of its workspace. The rule it follows: if a task matches its request, join it; otherwise start a new one. Plain questions don't need a task — an agent only opens one when it starts doing work; if it edits files without a task, the hook reminds it once per request.
+
+Your requests are recorded too, so a task shows what you asked for, not only what the agent did.
+
+## Automatic work log
+
+Because agents put every piece of work on the board themselves, the board doubles as a **work log** you never had to write: one task per piece of work, across sessions and agents, with its steps, results and summary.
+
+- **Duplicates** — when an agent starts a task whose title looks like an open task of the same workspace, Lineo doesn't create it and points the agent to the existing one (it can still force a new task). From the task menu you can **merge** a task into another: activities are appended, history, messages and agents move over.
+- **Resume from any session** — `join_task` on an open task takes over the activities that a previous, now inactive, session left in progress, and gives the new agent a handover: where the work stopped, the notes, the last results, the open to-dos and your last requests. Tell a new session "resume task #12" and it continues.
+- **Digest** — what changed today, in the last 7 or 30 days, across everything: each thread that moved (where it is, its tasks, decisions, open questions), the other work, the decisions taken in discussions, the knowledge pages created or updated, the discussions and the tokens spent (with Lineo's share). Copy or download it as Markdown; agents get the same with `get_digest` ("what did we do yesterday?").
+
+## Workspaces
+
+Tasks are grouped by **workspace** — the repository the agent works in. Lineo detects it automatically from the git root of the agent's working directory, so there is nothing to configure per repository. The sidebar lists the workspaces; selecting one filters the board.
+
+## Labels
+
+Lineo labels each task automatically from the agents working on it — nobody has to tag anything:
+
+| Label | Source |
+|---|---|
+| `branch` | the git branch the agent works on (read by the hook script / plugin); a task worked on two branches gets both |
+| `model` | the model the agent runs on |
+| `client` | the agent client: `claude`, `opencode`, … |
+| `session` | the client session ids that worked on the task (a subagent counts under its master's session); click it in the task view to copy it, e.g. for `claude --resume <id>` |
+
+Cards show the branch and the model. Use the **branch** menu in the board header — or click a branch chip on a card — to see only the tasks of that branch. Agents can filter too: `list_tasks(branch=…)`, and see finished work with `list_tasks(status="finished", since="2026-12-01")`.
+
+## Time
+
+Lineo measures time from what the agents do, with no timer to start:
+
+| Measure | Meaning |
+|---|---|
+| **Working time** | wall-clock time during which at least one agent was working on the task. An agent's activity is grouped into bursts; silences longer than 5 minutes don't count |
+| **Elapsed** | from the first start to the end of the task (or now) |
+| **Agent time** | the sum of every agent's working time: larger than working time when subagents run in parallel |
+
+Cards show the working time; the task view shows all three, the working time of each agent and subagent, and the duration of each activity (start to end). The **Digest** adds the working time per task and in total.
+
+## Task lifecycle
+
+| Status | Meaning |
+|---|---|
+| **To do** | Written by you, no agent has picked it up yet. |
+| **In progress** | An agent started it or joined it. |
+| **Paused** | You paused it: its agents are blocked and wait until you resume. |
+| **Done** | The agent called `finish_task` with a summary. An agent continuing the same work reopens it with `join_task` (it gets the previous summary); `start_task` points agents to recently finished tasks that look like the same work. |
+| **Stopped** | You stopped it: its agents stop working on it. Only you can reopen it. Hidden by default on the board. |
+
+A task has an **owner** — the master agent that created or first joined it. Subagents work on their master's task.
+
+## Cards
+
+Each card shows the workspace, who created the task (you or an agent), the activity in progress, the progress bar of its activities, the agents on it (a green dot means active) and a ⚑ **Waiting for you** badge when an agent waits at a checkpoint. Hover a card to pause or stop it; click it to open the task.
+
+## Versions
+
+Every change to a task or its activities bumps the task **version**. Lineo remembers which version each agent has seen, so it can tell an agent exactly what changed since then — see [Steering](/concepts/steering).
+
+## Tokens
+
+Every card, task and activity shows the **tokens** it cost: output and fresh input (input plus what was written to the prompt cache). The tooltip adds what was read back from the cache — the context re-read at each turn, cheap — the reasoning tokens, and the split by model.
+
+They come from the agents' own replies: the Claude Code hook script reads each reply's usage from the transcript, the opencode plugin the tokens of each finished message. A reply is counted once, under the task and the activity in progress when it was written; replies outside tasks count toward their brainstorm, which shows its own total (with Lineo's share) in the list and in its page. A **thread** shows the total of the tasks on it.
+
+**Lineo's share** is what Lineo itself adds: the context it injects (session start, notices), the results of its tools, and what agents write to them — estimated from the text (about four characters a token). The task shows it as a percentage of the tokens added (`Lineo 4%`), and `GET /api/tasks/{id}/usage` breaks it down by tool, so you can see what to trim. No cost is estimated.
+

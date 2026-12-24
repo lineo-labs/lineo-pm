@@ -1,0 +1,40 @@
+---
+title: System Overview
+---
+
+# System Overview
+
+```
+┌──────────────┐  REST + SSE   ┌──────────────────────────────┐   MCP (Streamable HTTP)   ┌─────────────────────┐
+│  Web UI      │ ────────────► │  Lineo backend (FastAPI)     │ ◄──────────────────────── │  Agents             │
+│  React/Vite  │ ◄──────────── │  /api  /mcp  /setup          │                           │  master + subagents │
+└──────────────┘   live        │  plan service · Postgres     │ ◄──────────────────────── │  (Claude Code,      │
+                               └──────────────────────────────┘   hooks: /api/agent-hooks │   opencode, …)      │
+                                                                                          └─────────────────────┘
+```
+
+Three actors share one state:
+
+- **The human** uses the web UI to watch the board and steer: edit tasks and activities, pause, stop, approve checkpoints, send messages.
+- **Agents** use the MCP tools *voluntarily*: start or join a task, claim and complete activities, take notes, wait for the human.
+- **Agent clients** call the hooks *automatically* on every lifecycle event. Lineo records activity from them, and answers with context to inject into the agent or with a decision to block it.
+
+## Data model
+
+| Entity | Purpose |
+|---|---|
+| **Task** | A card on the board: title, description, status (todo, in_progress, paused, done, cancelled), workspace, author, owner agent, version, summary. |
+| **Activity** | An ordered step of a task: status, assignee, result, checkpoint and approval state, start/end time, change stamps. Deleted activities are kept as tombstones for change tracking. |
+| **Agent** | A session: key, name, kind, workspace, current task and activity, parent (for subagents), last seen, last seen version, message cursor, to-do list. |
+| **AgentEvent** | Append-only log: tool calls, reasoning, text, notes, status changes, edits, messages, holds. Feeds the activity view and the SSE streams. |
+| **Message** | Human ↔ agent and agent ↔ agent messages, direct or broadcast to a task. |
+
+## Change propagation
+
+1. Every mutation bumps `Task.version` and stamps the activity with the version and its author.
+2. Each agent stores the last version it has seen.
+3. On the next hook call or MCP tool answer, Lineo computes the changes since that version (excluding the agent's own), renders them with the task and unread messages as a `[LINEO]` notice, and marks them seen.
+
+## Holds
+
+`hold_reason(agent)` returns why the human is holding an agent — task stopped, task paused, or a checkpoint pending — and the hooks enforce it: `PreToolUse` denies non-Lineo tools, `Stop` keeps the agent waiting (or lets it go when stopped). `wait_for_human` polls until the hold is released.

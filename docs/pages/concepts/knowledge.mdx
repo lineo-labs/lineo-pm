@@ -1,0 +1,40 @@
+---
+title: Knowledge pages
+---
+
+# Knowledge pages
+
+Tasks, threads and brainstorms are the **diary** — what was done and discussed. **Knowledge pages** are the **manual**: what the project knows, one page per topic (a component, a concept, a choice), kept current by the agents that do the work.
+
+```
+📄 Similar work matching
+   What it is     how start_task spots the same work under another title
+   How it works   keywords weighted by rarity; title full weight, body half…
+   ✅ Decisions    no embeddings: unstable with few tasks        ← task #117, brainstorm #2
+   ⚠ Pitfalls     word based: "pricing" does not find "billing"
+   ⌗ Code         backend/src/services/plan_service.py: rank_similar
+   ❓ Questions    semantic matching at hundreds of tasks?
+   Shaped by      #117 → #124 → #126
+```
+
+## Written by agents, as they finish
+
+Only agents write pages. When an agent calls `finish_task`, Lineo proposes the pages the task likely touches (by its title, description, summary and activities) and asks it to update them — **only what changed** — or to start a page for a new topic, or to skip it if the task taught nothing lasting:
+
+- `update_page(page_id, what=…, how=…)` rewrites what the topic is / how it works now;
+- `add=[…]` adds decisions (with their why), pitfalls, code pointers and open questions — each sourced to the task (and to a brainstorm when it came from a discussion);
+- `resolve=[…]` closes answered questions or fixed pitfalls, `remove=[…]` deletes wrong items.
+
+Every call is a revision: the page keeps its history (who, from which task, what changed).
+
+## Read by agents, when they start
+
+An agent starting or joining a task gets the essentials of the related pages — what it is, decisions, pitfalls, code — so it builds on what is known instead of rediscovering it. `search_pages` and `get_page` give the rest.
+
+## In the UI
+
+**Knowledge** in the sidebar lists the pages (search by topic); a page shows its sections with the task or brainstorm each item comes from, the tasks that shaped it and its history. A task shows the pages it updated. Pages are read-only for you — ask an agent to change one — but you can delete them.
+
+## Markdown
+
+Every page exports to Markdown (*Copy Markdown*, *Download*), and *Export Markdown* gives all pages of the workspace in one file (`GET /api/knowledge/export.md`). Agents can write them into the repository with `export_pages` — each page comes with its file name, `docs/knowledge/<slug>.md`.

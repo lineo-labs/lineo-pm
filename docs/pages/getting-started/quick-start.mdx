@@ -1,0 +1,61 @@
+---
+title: Quick Start
+---
+
+# Quick Start
+
+This walkthrough connects an agent (Claude Code in the examples) to Lineo and lets you steer a real run. It takes about five minutes once [Lineo is running](/getting-started/installation).
+
+## 1. Connect the agent
+
+Open your agent (Claude Code, opencode, Cursor, Codex…) in the repository you want it to work on and send it:
+
+```
+Connect this repository to Lineo: read http://localhost:8000/setup and follow the instructions.
+```
+
+It's the same message for every agent: the agent recognizes which client it is and installs the matching integration. Claude Code, for example, downloads the hook script and registers the Lineo MCP server in `.mcp.json` and the hooks in `.claude/settings.json`. Then it asks you to **restart the session**; approve the `lineo` MCP server and the hooks when asked.
+
+> The **Connect agents** button in the UI gives you the message, ready to copy.
+
+## 2. Give it work
+
+After the restart the agent receives the board of its repository at every session start. Ask it for anything, for example:
+
+```
+Add input validation to the signup form, with tests.
+```
+
+It creates a task (`start_task`) with its first activities. Open [http://localhost:5173](http://localhost:5173): the task is on the board, under **In progress**, in the workspace of your repository.
+
+## 3. Watch
+
+Open the task:
+
+- **Agents** — the master and its subagents, each with its own to-do list.
+- **Activities** — the steps, with who is on each one and for how long. Click one to read what the agents did on it, reasoning included.
+- **Activity** feed — tool calls, notes, status changes and messages, live.
+- **Timeline** — one lane per agent, one bar per activity.
+
+## 4. Steer
+
+Try these while the agent works:
+
+1. **Add an activity** (`N`) — the agent sees it after its next tool call.
+2. **Flag an activity as a checkpoint** (⚑) — when the agent gets there it stops and waits; approve or reject it from the yellow banner.
+3. **Send a message** (`M`) — e.g. "use the existing validator library".
+4. **Pause** the task — the agent's tools are blocked until you **resume**.
+5. **Stop** the task — the agent stops, summarizes and is free for new work.
+
+## 5. Write a task yourself
+
+On the board press **New task** (`C`), describe the work and optionally list activities. Any agent connected to the same workspace sees it at session start and can pick it up with `join_task`.
+
+## 6. Pick it up tomorrow
+
+Close the session. Later, from a new one, say *"resume task #12"* (or just describe the same work): the agent joins the task, takes over what was left in progress and receives where the work stopped. Open **Digest** to see what the agents did today.
+
+## Next
+
+- [Concepts](/concepts/board) explains tasks, activities and agents in detail.
+- [Steering agents](/guides/steering) collects the patterns that work well.

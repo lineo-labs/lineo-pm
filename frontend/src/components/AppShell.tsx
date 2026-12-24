@@ -5,15 +5,11 @@ interface AppShellProps {
   main: ReactNode;
 }
 
-export const AppShell = ({ sidebar, main }: AppShellProps) => {
-  return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <div className="grid min-h-screen grid-cols-[280px_1fr]">
-        <aside className="border-r border-slate-900 bg-slate-950/90 p-4">
-          {sidebar}
-        </aside>
-        <main className="p-6">{main}</main>
-      </div>
-    </div>
-  );
-};
+export const AppShell = ({ sidebar, main }: AppShellProps) => (
+  <div className="flex h-full min-h-0 bg-canvas">
+    <aside aria-label="Projects" className="hidden w-[248px] shrink-0 flex-col border-r border-line/[0.06] bg-surface/60 md:flex">
+      {sidebar}
+    </aside>
+    <main className="flex min-w-0 flex-1 flex-col">{main}</main>
+  </div>
+);

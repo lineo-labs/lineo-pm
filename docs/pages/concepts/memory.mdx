@@ -1,0 +1,54 @@
+---
+title: Memory & Reasoning
+---
+
+# Memory & Reasoning
+
+Lineo is not only your view of the agents — it is also the agents' memory of their own work.
+
+## Progress notes
+
+While working, an agent leaves short notes on its activity with `log_progress` — what it did, what's next, caveats. You see them live in the feed and in the activity detail.
+
+## Where am I?
+
+`my_status` returns, for the calling agent: its task, the activity it is on with its notes, holds (pause, checkpoint), the activities it completed and its to-do list. After a **context compaction** (or a resumed session) the `SessionStart` hook injects the same status automatically, so the agent picks up where it left off.
+
+## Handover
+
+When an agent claims an activity, Lineo includes the results of the activities completed right before it. A subagent starting on step 3 knows what steps 1 and 2 produced.
+
+## Reasoning and transcript
+
+The Claude Code hook script reads the session **transcript** incrementally and sends Lineo what the agent **reasoned** and **wrote** since the last event; a subagent's transcript is read when it finishes. The opencode plugin forwards completed reasoning and text parts. Each block carries the time it was written and its transcript message id, so Lineo files it under the activity the agent had in progress **at that moment** — even when it arrives later, as a subagent's does.
+
+## Conversation
+
+The human's requests (including messages sent while the agent works) and the agent's replies form the **conversation** of a task. The request that leads an agent to start or join a task comes before the task exists: when the agent starts or joins it, that request and what the agent said since move into the task (unless they already belong to another open task).
+
+Any agent can read it back with `get_conversation(task_id=…)` or `get_conversation(activity_id=…)` — for a finished task too — to recover *why* past work was done that way: the constraints, the alternatives dropped, what the human asked. Reasoning is left out unless `thinking=True`. The same is served at `GET /api/tasks/{id}/conversation` (JSON) and `/conversation.md` (text). Tool output is never part of it.
+
+Click an activity to read, per agent and subagent and in order: reasoning (collapsible), text, tool calls, notes, status changes and the result. Filter by agent or hide tool calls.
+
+> Depending on the model, the reasoning stored in the transcript may be summarized or not readable. The agent's text is always available.
+
+## Brainstorms
+
+Questions, research and taking stock are not work, so they don't become tasks — but ideas come out of them. Lineo files that conversation as a **brainstorm**:
+
+- **Automatic.** A request the agent gets while it is not on an open task opens the session's brainstorm (or continues it, if the last one is less than three hours old). The agent's replies go with it. Nothing to remember to do.
+- **Notes are what you keep.** As ideas, decisions, open questions and references come up, the agent records them with `note_ideas`, and titles the brainstorm once the topic is clear. The notes are what you find again — not forty messages.
+- **Ideas become work.** When a request turns into a task ("ok, build it"), the task takes that request and is linked to the brainstorm it came out of; the brainstorm lists the work it produced. A request continues the session's brainstorm only when it is a short follow-up or on its topic (words in common with its title, notes and earlier requests) — otherwise it starts a new one, and a brainstorm that was only that request is dropped, so plain work requests leave nothing behind. You choose too: tell the agent which brainstorm a task comes out of (`start_task(brainstorm_id=…)`, `link_brainstorm`), or use **Link to a brainstorm** / **×** in the task header.
+- **Pick it up later, from any chat.** When the first request of a new discussion looks like an earlier one — by its title or its notes — the hook points the agent to it with a `[LINEO]` notice (`join_brainstorm(brainstorm_id=…)`); the agent joins it if it is the same topic. You can also just ask: `list_brainstorms(query=…)` finds an earlier discussion, `join_brainstorm` continues it — the conversation from then on is added to it. `get_brainstorm(conversation=True)` brings back the requests and replies.
+
+**Distilled by the agent, as it goes.** Notes only help if someone writes them, so Lineo asks the session's agent to distill the discussion — while it still has it in context:
+
+- when it **stops** after a stretch of discussion nobody distilled (6 requests and replies; asked once, never twice in a row);
+- when the conversation **moves to another topic** (the discussion left behind);
+- when a **task comes out of it** (the decisions that led to the task, before starting).
+
+Distilling is incremental — only the messages since the last time: new ideas, decisions, open questions and references; questions that got their answer are closed (`resolve`), ideas overtaken by a decision are marked superseded (`supersede`); and a 2–4 line **"where the discussion is"**. Notes are valid at once; you can edit, close or delete any of them in the UI, which shows when the discussion was last distilled and how many messages came since. You can also just ask the agent to "take stock".
+
+**Which sessions.** A task or a brainstorm can be picked up by several sessions: both show the session that started it and the ones that continued it. In the UI a click copies `claude --resume <id>` to reopen that chat; agents see them in `get_task` and `get_brainstorm`.
+
+Untitled brainstorms without notes are provisional and stay out of the lists. Delete any brainstorm from its page or straight from the list (the trash on each card), or use **Clean up empty** to remove at once the discussions nothing came out of — untitled, without notes, tasks or threads, idle for 10 minutes. Their tasks always stay. Rename, archive or delete them, and add your own notes, through `/api/brainstorms`.

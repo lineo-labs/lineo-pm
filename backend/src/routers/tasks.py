@@ -1,390 +1,353 @@
-"""Task-related API routes and date propagation helpers.
+"""Board routes: tasks, their agents, activity feed, messages and live streams."""
 
-Includes endpoints to list, create, update, delete and reorder tasks. Date
-propagation logic ensures successor tasks respect finish-to-start relations.
-"""
+import asyncio
+import json
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
-import io
-import csv
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from src.db.database import get_db
-from src.db.models.task import Task
-from src.db.models.relation import Relation
-from collections import deque
-from src.schemas.task import TaskCreate, TaskOut, TaskReorder, TaskUpdate
+from src.db.database import SessionLocal, get_db
+from src.db.models import Activity, Agent, AgentEvent, Message, Task, Thread
+from src.schemas.agent import AgentEventOut, AgentOut, MessageCreate, MessageOut, SessionOut
+from src.schemas.task import (
+    LabelOut,
+    LabelValue,
+    TaskCard,
+    TaskCreate,
+    TaskMerge,
+    TaskOut,
+    TaskTiming,
+    TaskUpdate,
+)
+from src.services import brainstorm_service, digest_service, plan_service, thread_service, usage_service
 
-router = APIRouter(prefix="/tasks", tags=["tasks"])
+router = APIRouter(tags=["tasks"])
 
 
-@router.get("", response_model=list[TaskOut])
+def _cards(db: Session, tasks: list[Task]) -> list[TaskCard]:
+    ids = [t.id for t in tasks]
+    activities = (
+        db.query(Activity)
+        .filter(Activity.task_id.in_(ids), Activity.deleted_at_version.is_(None))
+        .order_by(Activity.order_index)
+        .all()
+        if ids else []
+    )
+    agents = db.query(Agent).filter(Agent.task_id.in_(ids)).all() if ids else []
+    labels = plan_service.task_labels(db, ids)
+    timing = plan_service.task_timing(db, ids)
+    thread_ids = {t.thread_id for t in tasks if t.thread_id}
+    thread_titles = dict(db.query(Thread.id, Thread.title).filter(Thread.id.in_(thread_ids)).all()) if thread_ids else {}
+    tokens = usage_service.totals(db, ids)
+    cards = []
+    for task in tasks:
+        own = [a for a in activities if a.task_id == task.id]
+        current = next((a for a in own if a.status == "in_progress"), None)
+        cards.append(TaskCard(
+            **TaskOut.model_validate(task).model_dump(),
+            activities_total=len(own),
+            activities_done=sum(1 for a in own if a.status == "done"),
+            current_activity=current.title if current else None,
+            waiting_approval=sum(1 for a in own if a.approval_status == "pending"),
+            agent_ids=[a.id for a in agents if a.task_id == task.id],
+            labels=[LabelOut.model_validate(label) for label in labels.get(task.id, [])],
+            elapsed_seconds=round(timing.get(task.id, {}).get("elapsed", 0)),
+            work_seconds=round(timing.get(task.id, {}).get("work", 0)),
+            agent_seconds=round(timing.get(task.id, {}).get("agent", 0)),
+            thread_title=thread_titles.get(task.thread_id),
+            tokens=tokens.get(task.id),
+        ))
+    return cards
+
+
+@router.get("/tasks", response_model=list[TaskCard])
 def list_tasks(
-    project_id: int | None = Query(default=None),
+    workspace: str | None = None,
+    status: str | None = None,
+    label: list[str] = Query(default=[]),
     db: Session = Depends(get_db),
 ):
-    """List tasks, optionally filtered by project.
+    """The board: every task with a digest of its activities, agents and labels.
 
-    Args:
-        project_id (int | None): Optional project id to filter tasks.
-        db (Session): Database session provided by dependency.
-
-    Returns:
-        list[Task]: Ordered list of tasks for the (optional) project.
+    `label=branch:main` filters (repeatable: AND across keys, OR among values of one key).
     """
-    query = db.query(Task)
-    if project_id is not None:
-        query = query.filter(Task.project_id == project_id)
-    tasks = query.order_by(Task.order_index.asc()).all()
-
-    # include relations as dependencies in the returned Task objects so frontend
-    # sees relations created via the relations endpoints as task.dependencies
-    if tasks:
-        task_ids = [t.id for t in tasks]
-        rels = (
-            db.query(Relation)
-            .filter(Relation.destination_task_id.in_(task_ids))
-            .all()
-        )
-        rel_map: dict[int, list[int]] = {}
-        for r in rels:
-            rel_map.setdefault(r.destination_task_id, []).append(r.source_task_id)
-
-        for t in tasks:
-            existing = set(t.dependencies or [])
-            from_rels = set(rel_map.get(t.id, []))
-            merged = sorted(existing.union(from_rels))
-            t.dependencies = merged
-
-    return tasks
+    statuses = tuple(status.split(",")) if status else None
+    labels = [parsed for raw in label if (parsed := plan_service.parse_label(raw))]
+    return _cards(db, plan_service.board(db, workspace, statuses, labels))
 
 
+@router.get("/labels/{key}", response_model=list[LabelValue])
+def label_values(key: str, workspace: str | None = None, db: Session = Depends(get_db)):
+    """Values of a label (e.g. branch) with their number of tasks, for filters."""
+    return [LabelValue(value=v, count=n) for v, n in plan_service.label_values(db, key, workspace)]
 
 
-@router.post("", response_model=TaskOut, status_code=201)
+@router.post("/tasks", response_model=TaskOut, status_code=201)
 def create_task(payload: TaskCreate, db: Session = Depends(get_db)):
-    """Create a new task within a project.
-
-    Args:
-        payload (TaskCreate): Pydantic payload with task data.
-        db (Session): Database session provided by dependency.
-
-    Returns:
-        Task: The created task.
-    """
-
-    max_order = (
-        db.query(func.max(Task.order_index))
-        .filter(Task.project_id == payload.project_id)
-        .scalar()
-        or 0
+    """A task written by the human: agents pick it up from the board."""
+    return plan_service.create_task(
+        db, payload.title, payload.description, payload.workspace,
+        activities=[a.model_dump() for a in payload.activities],
     )
-    task = Task(
-        project_id=payload.project_id,
-        title=payload.title,
-        description=payload.description,
-        status=payload.status,
-        start_date=payload.start_date,
-        end_date=payload.end_date,
-        order_index=max_order + 1,
-        dependencies=payload.dependencies,
+
+
+@router.get("/tasks/{task_id}", response_model=TaskCard)
+def get_task(task_id: int, db: Session = Depends(get_db)):
+    """A task with its labels and digest (the same shape as a board card)."""
+    return _cards(db, [plan_service.get_task(db, task_id)])[0]
+
+
+@router.get("/tasks/{task_id}/timing", response_model=TaskTiming)
+def task_timing(task_id: int, db: Session = Depends(get_db)):
+    """Time spent on the task, per agent (subagents included) and per activity."""
+    plan_service.get_task(db, task_id)
+    t = plan_service.task_timing(db, [task_id])[task_id]
+    return TaskTiming(
+        elapsed_seconds=round(t["elapsed"]), work_seconds=round(t["work"]), agent_seconds=round(t["agent"]),
+        per_agent={k: round(v) for k, v in t["per_agent"].items()},
+        per_activity={k: round(v) for k, v in t["per_activity"].items()},
     )
-    db.add(task)
-    db.commit()
-    db.refresh(task)
-    return task
-    """Create a new task within a project.
-
-    Args:
-        payload (TaskCreate): Pydantic payload with task data.
-        db (Session): Database session provided by dependency.
-
-    Returns:
-        Task: The created task.
-    """
 
 
-@router.put("/{task_id}", response_model=list[TaskOut])
+@router.get("/tasks/{task_id}/text", response_class=PlainTextResponse)
+def get_task_text(task_id: int, db: Session = Depends(get_db)):
+    """The task rendered as the text agents see."""
+    return plan_service.render_task(db, plan_service.get_task(db, task_id))
+
+
+@router.put("/tasks/{task_id}", response_model=TaskOut)
 def update_task(task_id: int, payload: TaskUpdate, db: Session = Depends(get_db)):
-    """Update a task and propagate date changes to successors if needed.
-
-    Args:
-        task_id (int): ID of the task to update.
-        payload (TaskUpdate): Pydantic payload with updated fields.
-        db (Session): Database session provided by dependency.
-
-    Returns:
-        list[Task]: List of updated tasks after propagation.
-    """
-    task = db.query(Task).filter(Task.id == task_id).first()
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-
-    fields_set = payload.model_fields_set
-    if "title" in fields_set:
-        task.title = payload.title
-    if "project_id" in fields_set:
-        task.project_id = payload.project_id
-    if "description" in fields_set:
-        task.description = payload.description
-    if "status" in fields_set:
-        task.status = payload.status
-    if "start_date" in fields_set:
-        task.start_date = payload.start_date
-    if "end_date" in fields_set:
-        task.end_date = payload.end_date
-    if "dependencies" in fields_set:
-        # update JSON column
-        task.dependencies = payload.dependencies
-        # synchronize Relation rows: dependencies list are predecessor task ids
-        # remove existing predecessor relations for this task that are not in the new list
-        existing_rels = (
-            db.query(Relation)
-            .filter(Relation.destination_task_id == task.id)
-            .all()
-        )
-        existing_src_ids = {r.source_task_id for r in existing_rels}
-        new_src_ids = set(payload.dependencies or [])
-
-        # delete relations that are no longer present
-        for r in existing_rels:
-            if r.source_task_id not in new_src_ids:
-                db.delete(r)
-
-        # validate candidate source tasks exist and belong to same project
-        if new_src_ids:
-            tasks_for_src = db.query(Task).filter(Task.id.in_(list(new_src_ids))).all()
-            if len(tasks_for_src) != len(new_src_ids):
-                raise HTTPException(status_code=400, detail="One or more dependency task IDs are invalid")
-            for t_src in tasks_for_src:
-                if t_src.project_id != task.project_id:
-                    raise HTTPException(status_code=400, detail="Dependency tasks must belong to the same project")
-
-        # create missing relations
-        for src_id in new_src_ids - existing_src_ids:
-            rel = Relation(source_task_id=src_id, destination_task_id=task.id, relation_type="FS")
-            db.add(rel)
-
-    # commit the direct update first
-    db.commit()
-    db.refresh(task)
-
-    updated_ids: list[int] = [task.id]
-
-    # if dates changed, propagate to related tasks (finish-to-start 'FS')
-    if "start_date" in fields_set or "end_date" in fields_set:
-        propagated = _propagate_date_changes([task.id], db)
-        # include origin task as updated
-        updated_ids = list({*updated_ids, *propagated})
-
-    db.refresh(task)
-
-    # return full list of updated tasks
-    updated_tasks = (
-        db.query(Task)
-        .filter(Task.id.in_(updated_ids))
-        .order_by(Task.order_index.asc())
-        .all()
-    )
-    return updated_tasks
+    """Edit title / description / workspace; `brainstorm_id` links the task to a brainstorm (null unlinks)."""
+    fields = payload.model_dump(exclude_unset=True)
+    task = plan_service.get_task(db, task_id)
+    if "brainstorm_id" in fields:
+        task = brainstorm_service.link_task(db, task, fields.pop("brainstorm_id"))
+    if "thread_id" in fields:
+        task = thread_service.set_thread(db, task, fields.pop("thread_id"))
+    return plan_service.edit_task(db, task, fields) if fields else task
 
 
-
-
-def _propagate_date_changes(changed_task_ids: list[int], db: Session):
-    """Propagate date changes from given tasks to successors via relations.
-
-    Rules implemented (supported relation types):
-    - 'FS' (finish-to-start): successor.start_date must be >= predecessor.end_date
-
-    The propagation is breadth-first and will shift successors forward preserving their duration.
-    A safety limit prevents infinite loops / cycles from causing runaway updates.
-    """
-    if not changed_task_ids:
-        return
-
-    # load all tasks in the same project(s) as changed tasks
-    # collect affected project ids
-    changed_tasks = db.query(Task).filter(Task.id.in_(changed_task_ids)).all()
-    project_ids = {t.project_id for t in changed_tasks}
-
-    # nothing to do if no matching changed tasks were found
-    if not project_ids:
-        return
-
-    tasks = db.query(Task).filter(Task.project_id.in_(list(project_ids))).all()
-    task_map: dict[int, Task] = {t.id: t for t in tasks}
-
-    # load relations inside the project(s)
-    rels = (
-        db.query(Relation)
-        .filter(Relation.source_task_id.in_(list(task_map.keys())))
-        .filter(Relation.destination_task_id.in_(list(task_map.keys())))
-        .all()
-    )
-
-    rel_map: dict[int, list[tuple[int, str]]] = {}
-    for r in rels:
-        rel_map.setdefault(r.source_task_id, []).append((r.destination_task_id, r.relation_type))
-
-    # BFS queue seeded with changed tasks
-    q = deque(changed_task_ids)
-    # track how many times we've updated a specific task to detect cycles
-    update_counts: dict[int, int] = {}
-    MAX_UPDATES_PER_TASK = 10
-    MAX_ITERATIONS = 10000
-    iterations = 0
-
-    updated_set: set[int] = set(changed_task_ids)
-
-    while q and iterations < MAX_ITERATIONS:
-        iterations += 1
-        src_id = q.popleft()
-        src_task = task_map.get(src_id)
-        if src_task is None:
-            continue
-
-        for dest_id, rel_type in rel_map.get(src_id, []):
-            dest_task = task_map.get(dest_id)
-            if dest_task is None:
-                continue
-
-            if str(rel_type).lower() == "fs":
-                # require concrete dates to compare/shift
-                if src_task.end_date is None or dest_task.start_date is None or dest_task.end_date is None:
-                    continue
-
-                required_start = src_task.end_date
-                if dest_task.start_date < required_start:
-                    # preserve duration
-                    duration = dest_task.end_date - dest_task.start_date
-                    dest_task.start_date = required_start
-                    dest_task.end_date = required_start + duration
-                    db.add(dest_task)
-                    # count updates for safety
-                    update_counts[dest_id] = update_counts.get(dest_id, 0) + 1
-                    updated_set.add(dest_id)
-                    if update_counts[dest_id] > MAX_UPDATES_PER_TASK:
-                        # abort propagation to avoid infinite loops
-                        raise HTTPException(status_code=400, detail=f"Cycle or excessive updates detected while propagating dates (task {dest_id})")
-                    # enqueue successor to propagate further
-                    q.append(dest_id)
-            else:
-                # unknown relation type: ignore for now
-                continue
-
-    if iterations >= MAX_ITERATIONS:
-        raise HTTPException(status_code=400, detail="Exceeded maximum propagation iterations (possible cycle)")
-
-    # persist all adjusted tasks
-    db.commit()
-    return list(updated_set)
-
-
-
-
-@router.delete("/{task_id}", status_code=204)
+@router.delete("/tasks/{task_id}", status_code=204)
 def delete_task(task_id: int, db: Session = Depends(get_db)):
-    """Delete a task by ID.
-
-    Args:
-        task_id (int): ID of the task to delete.
-        db (Session): Database session provided by dependency.
-    """
-    task = db.query(Task).filter(Task.id == task_id).first()
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    db.delete(task)
-    db.commit()
+    plan_service.delete_task(db, plan_service.get_task(db, task_id))
     return None
 
 
+@router.post("/tasks/{task_id}/pause", response_model=TaskOut)
+def pause_task(task_id: int, db: Session = Depends(get_db)):
+    """Agents on the task stop and wait until it is resumed."""
+    return plan_service.set_task_status(db, plan_service.get_task(db, task_id), "paused")
 
 
-@router.post("/reorder", response_model=list[TaskOut])
-def reorder_tasks(payload: TaskReorder, db: Session = Depends(get_db)):
-    """Reorder tasks according to `payload.ordered_ids`.
+@router.post("/tasks/{task_id}/resume", response_model=TaskOut)
+def resume_task(task_id: int, db: Session = Depends(get_db)):
+    return plan_service.resume_task(db, plan_service.get_task(db, task_id))
 
-    Args:
-        payload (TaskReorder): Payload containing the new order of task IDs.
-        db (Session): Database session provided by dependency.
 
-    Returns:
-        list[Task]: Tasks in their new order.
-    """
-    tasks = db.query(Task).filter(Task.id.in_(payload.ordered_ids)).all()
-    if len(tasks) != len(payload.ordered_ids):
-        raise HTTPException(status_code=400, detail="One or more task IDs are invalid")
+@router.post("/tasks/{task_id}/cancel", response_model=TaskOut)
+def cancel_task(task_id: int, db: Session = Depends(get_db)):
+    """Stop the task: its agents stop working on it."""
+    return plan_service.set_task_status(db, plan_service.get_task(db, task_id), "cancelled")
 
-    task_map = {task.id: task for task in tasks}
-    for index, task_id in enumerate(payload.ordered_ids, start=1):
-        task_map[task_id].order_index = index
 
-    db.commit()
-    ordered_tasks = (
-        db.query(Task)
-        .filter(Task.id.in_(payload.ordered_ids))
-        .order_by(Task.order_index.asc())
+@router.post("/tasks/{task_id}/reopen", response_model=TaskOut)
+def reopen_task(task_id: int, db: Session = Depends(get_db)):
+    return plan_service.set_task_status(db, plan_service.get_task(db, task_id), "todo")
+
+
+@router.get("/tasks/{task_id}/similar", response_model=list[TaskCard])
+def similar_tasks(task_id: int, db: Session = Depends(get_db)):
+    """Open tasks of the same workspace that look like the same work (merge candidates)."""
+    task = plan_service.get_task(db, task_id)
+    return _cards(db, plan_service.similar_tasks(db, task.title, task.workspace, exclude_id=task.id,
+                                                 description=task.description))
+
+
+@router.post("/tasks/{task_id}/merge", response_model=TaskOut)
+def merge_task(task_id: int, payload: TaskMerge, db: Session = Depends(get_db)):
+    """Merge this task into `into_task_id`: activities, history, messages and agents move; this task is deleted."""
+    source = plan_service.get_task(db, task_id)
+    return plan_service.merge_task(db, source, plan_service.get_task(db, payload.into_task_id))
+
+
+@router.get("/digest")
+def digest(days: int = Query(1, ge=1, le=90), workspace: str | None = None, db: Session = Depends(get_db)):
+    """What changed in the last `days` days: threads that moved, tasks, decisions, knowledge, discussions."""
+    return digest_service.digest(db, days, workspace)
+
+
+@router.get("/digest.md", response_class=PlainTextResponse)
+def digest_markdown(days: int = Query(1, ge=1, le=90), workspace: str | None = None, db: Session = Depends(get_db)):
+    return PlainTextResponse(digest_service.markdown(digest_service.digest(db, days, workspace)),
+                             media_type="text/markdown; charset=utf-8")
+
+
+@router.get("/workspaces", response_model=list[str])
+def list_workspaces(db: Session = Depends(get_db)):
+    rows = db.query(Task.workspace).filter(Task.workspace.isnot(None)).distinct().all()
+    return sorted(r[0] for r in rows)
+
+
+@router.get("/agents", response_model=list[AgentOut])
+def list_all_agents(db: Session = Depends(get_db)):
+    """Every agent, for the board (avatars on cards, live status)."""
+    return db.query(Agent).order_by(Agent.id.asc()).all()
+
+
+@router.get("/tasks/{task_id}/agents", response_model=list[AgentOut])
+def list_agents(task_id: int, db: Session = Depends(get_db)):
+    """Agents that work or worked on the task; build the tree via `parent_agent_id`."""
+    plan_service.get_task(db, task_id)
+    worked = {a.assignee_agent_id for a in plan_service.task_activities(db, task_id) if a.assignee_agent_id}
+    return (
+        db.query(Agent)
+        .filter((Agent.task_id == task_id) | Agent.id.in_(worked))
+        .order_by(Agent.id.asc())
         .all()
     )
-    return ordered_tasks
 
 
-@router.get("/export")
-def export_tasks_csv(project_id: int = Query(...), db: Session = Depends(get_db)):
-    """Export tasks for a project as CSV.
+def _events(db: Session, task_id: int | None, after_id: int, limit: int, activity_id: int | None = None):
+    query = db.query(AgentEvent)
+    if task_id is not None:
+        query = query.filter(AgentEvent.task_id == task_id)
+    if activity_id is not None:
+        query = query.filter(AgentEvent.activity_id == activity_id)
+    if after_id:
+        return query.filter(AgentEvent.id > after_id).order_by(AgentEvent.id.asc()).limit(limit).all()
+    return query.order_by(AgentEvent.id.desc()).limit(limit).all()
 
-    Args:
-        project_id (int): Project ID to export tasks for.
-        db (Session): Database session.
 
-    Returns:
-        StreamingResponse: CSV file download response.
+@router.get("/events", response_model=list[AgentEventOut])
+def list_all_events(after_id: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=1000),
+                    db: Session = Depends(get_db)):
+    """Global activity feed across all tasks, newest first."""
+    return _events(db, None, after_id, limit)
+
+
+@router.get("/tasks/{task_id}/events", response_model=list[AgentEventOut])
+def list_events(task_id: int, after_id: int = Query(0, ge=0), limit: int = Query(300, ge=1, le=2000),
+                activity_id: int | None = None, db: Session = Depends(get_db)):
+    """Task activity feed, newest first; `activity_id` narrows it to one activity."""
+    return _events(db, task_id, after_id, limit, activity_id)
+
+
+@router.get("/tasks/{task_id}/usage")
+def task_usage(task_id: int, db: Session = Depends(get_db)):
+    """Tokens the task cost: total, per activity, per agent and model, and Lineo's share.
+
+    `lineo_in` is context Lineo added (session start, notices, tool results), `lineo_out` what agents
+    wrote to its tools — both estimated from the text.
     """
-    tasks = (
-        db.query(Task)
-        .filter(Task.project_id == project_id)
-        .order_by(Task.order_index.asc())
-        .all()
-    )
+    plan_service.get_task(db, task_id)
+    return usage_service.breakdown(db, task_id)
 
-    # include relations as dependencies (same logic as list_tasks)
-    if tasks:
-        task_ids = [t.id for t in tasks]
-        rels = (
-            db.query(Relation)
-            .filter(Relation.destination_task_id.in_(task_ids))
-            .all()
+
+@router.get("/tasks/{task_id}/sessions", response_model=list[SessionOut])
+def task_sessions(task_id: int, db: Session = Depends(get_db)):
+    """The client sessions that worked on the task: the one that started it, then those that resumed it."""
+    return plan_service.task_sessions(db, plan_service.get_task(db, task_id))
+
+
+@router.get("/tasks/{task_id}/conversation", response_model=list[AgentEventOut])
+def task_conversation(task_id: int, activity_id: int | None = None, thinking: bool = False,
+                      db: Session = Depends(get_db)):
+    """The session conversation behind the task (or one activity): requests and replies, oldest first."""
+    plan_service.get_task(db, task_id)
+    return plan_service.conversation(db, task_id, activity_id, thinking)
+
+
+@router.get("/tasks/{task_id}/conversation.md", response_class=PlainTextResponse)
+def task_conversation_text(task_id: int, activity_id: int | None = None, thinking: bool = False,
+                           db: Session = Depends(get_db)):
+    """The same conversation as readable text."""
+    task = plan_service.get_task(db, task_id)
+    activity = plan_service.get_activity(db, activity_id, task_id) if activity_id else None
+    return plan_service.render_conversation(db, task, plan_service.conversation(db, task_id, activity_id, thinking),
+                                            activity)
+
+
+@router.get("/tasks/{task_id}/messages", response_model=list[MessageOut])
+def list_messages(task_id: int, db: Session = Depends(get_db)):
+    return db.query(Message).filter(Message.task_id == task_id).order_by(Message.id.asc()).all()
+
+
+@router.post("/tasks/{task_id}/messages", response_model=MessageOut, status_code=201)
+def send_message(task_id: int, payload: MessageCreate, db: Session = Depends(get_db)):
+    """Message from the human to one agent of the task, or to all of them."""
+    return plan_service.send_message(db, task_id, payload.body, to_agent_id=payload.to_agent_id,
+                                     activity_id=payload.activity_id)
+
+
+# --------------------------------------------------------------------------- live streams (SSE)
+
+def _snapshot(task_id: int | None, after_id: int) -> tuple[str | None, str, list[dict]]:
+    db = SessionLocal()
+    try:
+        if task_id is not None:
+            task = db.get(Task, task_id)
+            if task is None:
+                return None, "", []
+            state = f"{task.version}:{task.status}"
+            agents = db.query(func.count(Agent.id), func.max(Agent.last_seen)).filter(Agent.task_id == task_id).one()
+        else:
+            board = db.query(func.count(Task.id), func.max(Task.updated_at)).one()
+            state = f"{board[0]}:{board[1]}"
+            agents = db.query(func.count(Agent.id), func.max(Agent.last_seen)).one()
+        query = db.query(AgentEvent).filter(AgentEvent.id > after_id)
+        if task_id is not None:
+            query = query.filter(AgentEvent.task_id == task_id)
+        events = query.order_by(AgentEvent.id.asc()).limit(200).all()
+        return (
+            state,
+            f"{agents[0]}:{agents[1]}",
+            [AgentEventOut.model_validate(e).model_dump(mode="json") for e in events],
         )
-        rel_map: dict[int, list[int]] = {}
-        for r in rels:
-            rel_map.setdefault(r.destination_task_id, []).append(r.source_task_id)
+    finally:
+        db.close()
 
-        for t in tasks:
-            existing = set(t.dependencies or [])
-            from_rels = set(rel_map.get(t.id, []))
-            merged = sorted(existing.union(from_rels))
-            t.dependencies = merged
 
-    si = io.StringIO()
-    writer = csv.writer(si, delimiter=';')
-    writer.writerow(["id", "title", "description", "status", "start_date", "end_date", "order_index", "dependencies"])
-    for t in tasks:
-        deps = "|".join(map(str, t.dependencies or []))
-        writer.writerow([
-            t.id,
-            t.title or "",
-            t.description or "",
-            t.status or "",
-            t.start_date.isoformat() if t.start_date else "",
-            t.end_date.isoformat() if t.end_date else "",
-            t.order_index or "",
-            deps,
-        ])
+def _stream(request: Request, task_id: int | None, after_id: int) -> StreamingResponse:
+    """SSE with `state` (refetch the task / board), `agents` and `activity` events."""
 
-    si.seek(0)
-    headers = {"Content-Disposition": f'attachment; filename="project_{project_id}_tasks.csv"'}
-    return StreamingResponse(iter([si.getvalue()]), media_type="text/csv", headers=headers)
+    async def generator():
+        cursor = after_id
+        last_state = last_agents = None
+        tick = 0
+        yield "retry: 2000\n\n"
+        while not await request.is_disconnected():
+            # a real event now and then, so the client can tell a quiet stream from a stuck one
+            if tick % 5 == 0:
+                yield "event: ping\ndata: {}\n\n"
+            tick += 1
+            state, agents_stamp, events = await run_in_threadpool(_snapshot, task_id, cursor)
+            if state is None:
+                yield 'event: error\ndata: {"detail": "Task not found"}\n\n'
+                return
+            if state != last_state:
+                last_state = state
+                yield f"event: state\ndata: {json.dumps({'state': state})}\n\n"
+            if agents_stamp != last_agents:
+                last_agents = agents_stamp
+                yield "event: agents\ndata: {}\n\n"
+            for event in events:
+                cursor = event["id"]
+                yield f"id: {cursor}\nevent: activity\ndata: {json.dumps(event)}\n\n"
+            yield ": keepalive\n\n"
+            await asyncio.sleep(1)
 
+    return StreamingResponse(generator(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.get("/stream")
+async def board_stream(request: Request, after_id: int = Query(0, ge=0)):
+    return _stream(request, None, after_id)
+
+
+@router.get("/tasks/{task_id}/stream")
+async def task_stream(task_id: int, request: Request, after_id: int = Query(0, ge=0)):
+    return _stream(request, task_id, after_id)

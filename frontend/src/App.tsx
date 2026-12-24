@@ -1,482 +1,235 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { AppShell } from "./components/AppShell";
-import { MainSection } from "./components/MainSection";
+import { Board } from "./components/Board/Board";
+import { BrainstormList } from "./components/Brainstorms/BrainstormList";
+import { BrainstormView } from "./components/Brainstorms/BrainstormView";
+import { KnowledgeList } from "./components/Knowledge/KnowledgeList";
+import { PageView } from "./components/Knowledge/PageView";
+import { Digest } from "./components/Digest/Digest";
+import { ConnectAgents } from "./components/Run/ConnectAgents";
+import { TaskView } from "./components/Run/RunView";
 import { Sidebar } from "./components/Sidebar";
-import {
-  createProject,
-  createTask,
-  createUpdate,
-  createMilestone,
-  deleteTask,
-  deleteMilestone,
-  fetchMilestones,
-  fetchProjects,
-  getAllTasks,
-  fetchUpdates,
-  reorderTasks,
-  updateMilestone,
-  updateProject,
-  updateTask,
-} from "./lib/api";
-import { addDays, parseISODate, toISODate } from "./lib/dateRange";
-import type { Milestone, Project, ProjectUpdate, Task, TaskStatus } from "./lib/types";
+import { ThreadList } from "./components/Threads/ThreadList";
+import { ThreadView } from "./components/Threads/ThreadView";
+import { Icon } from "./components/ui/Icon";
+import { Modal } from "./components/ui/Modal";
+import { ToastProvider } from "./components/ui/Toast";
+import { useBoardLive } from "./lib/useLive";
+
+type Route =
+  | { name: "board" }
+  | { name: "digest" }
+  | { name: "task"; id: number }
+  | { name: "brainstorms" }
+  | { name: "brainstorm"; id: number }
+  | { name: "threads" }
+  | { name: "thread"; id: number }
+  | { name: "knowledge" }
+  | { name: "page"; id: number };
+
+const parseHash = (): Route => {
+  const hash = window.location.hash;
+  if (hash.startsWith("#/digest")) return { name: "digest" };
+  if (hash.startsWith("#/brainstorms")) return { name: "brainstorms" };
+  if (hash.startsWith("#/threads")) return { name: "threads" };
+  if (hash.startsWith("#/knowledge")) return { name: "knowledge" };
+  const page = hash.match(/^#\/page\/(\d+)/);
+  if (page) return { name: "page", id: Number(page[1]) };
+  const thread = hash.match(/^#\/thread\/(\d+)/);
+  if (thread) return { name: "thread", id: Number(thread[1]) };
+  const brainstorm = hash.match(/^#\/brainstorm\/(\d+)/);
+  if (brainstorm) return { name: "brainstorm", id: Number(brainstorm[1]) };
+  const match = hash.match(/^#\/task\/(\d+)/);
+  return match ? { name: "task", id: Number(match[1]) } : { name: "board" };
+};
+
+const useNow = (intervalMs: number) => {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(id);
+  }, [intervalMs]);
+  return now;
+};
+
+const WS_KEY = "lineo.workspace";
 
 export const App = () => {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [milestones, setMilestones] = useState<Milestone[]>([]);
-  const [updates, setUpdates] = useState<ProjectUpdate[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const board = useBoardLive();
+  const now = useNow(5000);
+  const [route, setRoute] = useState<Route>(parseHash);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [workspace, setWorkspaceState] = useState<string | undefined>(() => {
+    try {
+      return window.localStorage.getItem(WS_KEY) || undefined;
+    } catch {
+      return undefined;
+    }
+  });
 
   useEffect(() => {
-    let active = true;
-    setIsLoading(true);
-    fetchProjects()
-      .then((data) => {
-        if (!active) {
-          return;
-        }
-        setProjects(data);
-        setSelectedProjectId(data[0]?.id ?? null);
-        setError(null);
-      })
-      .catch((err) => {
-        if (!active) {
-          return;
-        }
-        setError(err instanceof Error ? err.message : "API error");
-      })
-      .finally(() => {
-        if (active) {
-          setIsLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
+    const onHash = () => setRoute(parseHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  const setWorkspace = useCallback((ws?: string) => {
+    setWorkspaceState(ws);
+    try {
+      if (ws) window.localStorage.setItem(WS_KEY, ws);
+      else window.localStorage.removeItem(WS_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+
+  const openTask = (id: number) => {
+    window.location.hash = `#/task/${id}`;
+  };
+  const openBoard = () => {
+    if (window.location.hash) window.location.hash = "#/";
+  };
+  const openDigest = () => {
+    window.location.hash = "#/digest";
+  };
+  const openBrainstorms = () => {
+    window.location.hash = "#/brainstorms";
+  };
+  const openBrainstorm = (id: number) => {
+    window.location.hash = `#/brainstorm/${id}`;
+  };
+  const openThreads = () => {
+    window.location.hash = "#/threads";
+  };
+  const openThread = (id: number) => {
+    window.location.hash = `#/thread/${id}`;
+  };
+  const openKnowledge = () => {
+    window.location.hash = "#/knowledge";
+  };
+  const openPage = (id: number) => {
+    window.location.hash = `#/page/${id}`;
+  };
+
+  const waiting = board.tasks.reduce((n, t) => n + t.waitingApproval, 0);
   useEffect(() => {
-    if (!selectedProjectId) {
-      setTasks([]);
-      return;
-    }
-    let active = true;
-    getAllTasks(selectedProjectId)
-      .then((data) => {
-        if (!active) {
-          return;
-        }
-        setTasks(data);
-      })
-      .catch((err) => {
-        if (!active) {
-          return;
-        }
-        setError(err instanceof Error ? err.message : "API error");
-      });
+    if (route.name === "board") document.title = waiting ? `(${waiting}) Waiting · Lineo` : "Lineo";
+  }, [waiting, route.name]);
 
-    return () => {
-      active = false;
-    };
-  }, [selectedProjectId]);
-
-  useEffect(() => {
-    if (!selectedProjectId) {
-      setUpdates([]);
-      return;
-    }
-    let active = true;
-    fetchUpdates(selectedProjectId)
-      .then((data) => {
-        if (!active) {
-          return;
-        }
-        setUpdates(data);
-      })
-      .catch((err) => {
-        if (!active) {
-          return;
-        }
-        setError(err instanceof Error ? err.message : "API error");
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [selectedProjectId]);
-
-  useEffect(() => {
-    if (!selectedProjectId) {
-      setMilestones([]);
-      return;
-    }
-    let active = true;
-    fetchMilestones(selectedProjectId)
-      .then((data) => {
-        if (!active) {
-          return;
-        }
-        setMilestones(data);
-      })
-      .catch((err) => {
-        if (!active) {
-          return;
-        }
-        setError(err instanceof Error ? err.message : "API error");
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [selectedProjectId]);
-
-  const selectedProject = useMemo<Project | undefined>(() => {
-    return projects.find((project) => project.id === selectedProjectId);
-  }, [projects, selectedProjectId]);
-
-  const sortedTasks = useMemo<Task[]>(() => {
-    return [...tasks].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
-  }, [tasks]);
-
-  const handleCreateProject = async (payload: {
-    name: string;
-    description?: string;
-    startDate: string;
-    endDate: string;
-  }) => {
-    try {
-      const project = await createProject(payload);
-      setProjects((prev) => [...prev, project]);
-      setSelectedProjectId(project.id);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Project creation error");
-    }
-  };
-
-  const handleCreateTask = async (payload: {
-    title: string;
-    description?: string;
-    status: TaskStatus;
-    startDate: string;
-    endDate: string;
-  }) => {
-    if (!selectedProjectId) {
-      return;
-    }
-    try {
-      const task = await createTask({
-        projectId: selectedProjectId,
-        ...payload,
-      });
-      setTasks((prev) => [...prev, task]);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Task creation error");
-    }
-  };
-
-  const handleCreateUpdate = async (payload: { text: string; taskId?: number }) => {
-    const targetTask = payload.taskId
-      ? tasks.find((task) => task.id === payload.taskId)
-      : undefined;
-    const projectId = targetTask?.projectId ?? selectedProjectId;
-    if (!projectId) {
-      return;
-    }
-    try {
-      const update = await createUpdate({
-        projectId,
-        text: payload.text,
-        taskId: payload.taskId,
-      });
-      setUpdates((prev) => [update, ...prev]);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Update creation error");
-    }
-  };
-
-  const handleCreateMilestone = async (payload: {
-    title: string;
-    description?: string;
-    targetDate: string;
-  }) => {
-    if (!selectedProjectId) {
-      return;
-    }
-    try {
-      const milestone = await createMilestone({
-        projectId: selectedProjectId,
-        ...payload,
-      });
-      setMilestones((prev) =>
-        [...prev, milestone].sort((a, b) => a.targetDate.localeCompare(b.targetDate))
-      );
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Milestone creation error");
-    }
-  };
-
-  const handleUpdateTask = async (
-    taskId: number,
-    payload: {
-      title: string;
-      description?: string;
-      status: TaskStatus;
-      startDate: string;
-      endDate: string;
-      dependencies?: number[];
-    }
-  ) => {
-    const previous = tasks;
-    // minimal optimistic update
-    setTasks((prev) => prev.map((task) => (task.id === taskId ? { ...task, ...payload } : task)));
-    try {
-      await updateTask(taskId, payload);
-      // reload full list from server to get propagated changes
-      const all = selectedProjectId ? await getAllTasks(selectedProjectId) : [];
-      setTasks(all);
-      setError(null);
-    } catch (err) {
-      setTasks(previous);
-      setError(err instanceof Error ? err.message : "Task update error");
-    }
-  };
-
-  const handleAdjustTaskDates = async (
-    taskId: number,
-    mode: "start" | "end",
-    deltaDays: number
-  ) => {
-    if (deltaDays === 0) {
-      return;
-    }
-    const target = tasks.find((task) => task.id === taskId);
-    if (!target) {
-      return;
-    }
-    const currentStart = parseISODate(target.startDate);
-    const currentEnd = parseISODate(target.endDate);
-
-    let nextStart = currentStart;
-    let nextEnd = currentEnd;
-
-    if (mode === "start") {
-      nextStart = addDays(currentStart, deltaDays);
-      if (nextStart > currentEnd) {
-        nextStart = currentEnd;
-      }
-    } else {
-      nextEnd = addDays(currentEnd, deltaDays);
-      if (nextEnd < currentStart) {
-        nextEnd = currentStart;
-      }
-    }
-
-    await handleUpdateTask(taskId, {
-      title: target.title,
-      description: target.description,
-      status: target.status,
-      startDate: toISODate(nextStart),
-      endDate: toISODate(nextEnd),
-    });
-  };
-
-  const handleMoveTaskDates = async (taskId: number, deltaDays: number) => {
-    if (deltaDays === 0) {
-      return;
-    }
-    const target = tasks.find((task) => task.id === taskId);
-    if (!target) {
-      return;
-    }
-    const currentStart = parseISODate(target.startDate);
-    const currentEnd = parseISODate(target.endDate);
-    const nextStart = addDays(currentStart, deltaDays);
-    const nextEnd = addDays(currentEnd, deltaDays);
-
-    await handleUpdateTask(taskId, {
-      title: target.title,
-      description: target.description,
-      status: target.status,
-      startDate: toISODate(nextStart),
-      endDate: toISODate(nextEnd),
-    });
-  };
-
-  const handleDeleteTask = async (taskId: number) => {
-    const previous = tasks;
-    setTasks((prev) => prev.filter((task) => task.id !== taskId));
-    try {
-      await deleteTask(taskId);
-      setError(null);
-    } catch (err) {
-      setTasks(previous);
-      setError(err instanceof Error ? err.message : "Task deletion error");
-    }
-  };
-
-  const handleReorderTasks = async (orderedIds: number[]) => {
-    const previous = tasks;
-    const taskMap = new Map(previous.map((task) => [task.id, task]));
-    const nextTasks: Task[] = [];
-
-    orderedIds.forEach((taskId, index) => {
-      const task = taskMap.get(taskId);
-      if (!task) {
-        return;
-      }
-      nextTasks.push({
-        ...task,
-        orderIndex: index + 1,
-      });
-    });
-
-    if (nextTasks.length !== previous.length) {
-      return;
-    }
-
-    setTasks(nextTasks);
-    try {
-      const updated = await reorderTasks(orderedIds);
-      setTasks(updated);
-      setError(null);
-    } catch (err) {
-      setTasks(previous);
-      setError(err instanceof Error ? err.message : "Task reorder error");
-    }
-  };
-
-  const handleUpdateProject = async (
-    projectId: number,
-    payload: {
-      name: string;
-      description?: string;
-      startDate: string;
-      endDate: string;
-    }
-  ) => {
-    const previous = projects;
-    setProjects((prev) => prev.map((project) => (project.id === projectId ? { ...project, ...payload } : project)));
-    try {
-      const updated = await updateProject(projectId, payload);
-      setProjects((prev) => prev.map((project) => (project.id === projectId ? updated : project)));
-      setError(null);
-    } catch (err) {
-      setProjects(previous);
-      setError(err instanceof Error ? err.message : "Project update error");
-    }
-  };
-
-  const handleUpdateMilestone = async (
-    milestoneId: number,
-    payload: {
-      title: string;
-      description?: string;
-      targetDate: string;
-    }
-  ) => {
-    const previous = milestones;
-    setMilestones((prev) =>
-      prev
-        .map((milestone) =>
-          milestone.id === milestoneId ? { ...milestone, ...payload } : milestone
-        )
-        .sort((a, b) => a.targetDate.localeCompare(b.targetDate))
-    );
-    try {
-      const updated = await updateMilestone(milestoneId, payload);
-      setMilestones((prev) =>
-        prev
-          .map((milestone) => (milestone.id === milestoneId ? updated : milestone))
-          .sort((a, b) => a.targetDate.localeCompare(b.targetDate))
-      );
-      setError(null);
-    } catch (err) {
-      setMilestones(previous);
-      setError(err instanceof Error ? err.message : "Milestone update error");
-    }
-  };
-
-  const handleDeleteMilestone = async (milestoneId: number) => {
-    const previous = milestones;
-    setMilestones((prev) => prev.filter((milestone) => milestone.id !== milestoneId));
-    try {
-      await deleteMilestone(milestoneId);
-      setError(null);
-    } catch (err) {
-      setMilestones(previous);
-      setError(err instanceof Error ? err.message : "Milestone deletion error");
-    }
-  };
-
-  const handleMoveMilestone = async (milestoneId: number, deltaDays: number) => {
-    if (deltaDays === 0) {
-      return;
-    }
-    const target = milestones.find((milestone) => milestone.id === milestoneId);
-    if (!target) {
-      return;
-    }
-    const currentDate = parseISODate(target.targetDate);
-    const nextDate = addDays(currentDate, deltaDays);
-    const previous = milestones;
-    setMilestones((prev) =>
-      prev.map((milestone) =>
-        milestone.id === milestoneId ? { ...milestone, targetDate: toISODate(nextDate) } : milestone
-      )
-    );
-    try {
-      const updated = await updateMilestone(milestoneId, { targetDate: toISODate(nextDate) });
-      setMilestones((prev) =>
-        prev.map((milestone) => (milestone.id === milestoneId ? updated : milestone))
-      );
-      setError(null);
-    } catch (err) {
-      setMilestones(previous);
-      setError(err instanceof Error ? err.message : "Milestone update error");
-    }
-  };
+  const main = board.error && !board.tasks.length ? (
+    <div className="flex flex-1 items-center justify-center p-8 text-center">
+      <div className="max-w-sm">
+        <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-st-danger/10 text-st-danger">
+          <Icon name="alert" size={18} />
+        </div>
+        <p className="text-sm font-medium">Can't reach the Lineo backend</p>
+        <p className="mt-1 text-sm text-fg-subtle">{board.error}</p>
+        <button type="button" className="btn-secondary mt-4" onClick={board.refresh}>
+          Retry
+        </button>
+      </div>
+    </div>
+  ) : route.name === "task" ? (
+    <TaskView
+      key={route.id}
+      taskId={route.id}
+      now={now}
+      onBack={openBoard}
+      onDeleted={openBoard}
+      onOpenTask={openTask}
+      onOpenBrainstorm={openBrainstorm}
+      onOpenThread={openThread}
+      onOpenPage={openPage}
+    />
+  ) : route.name === "page" ? (
+    <PageView
+      key={route.id}
+      pageId={route.id}
+      agents={board.agents}
+      now={now}
+      onBack={openKnowledge}
+      onOpenTask={openTask}
+      onOpenBrainstorm={openBrainstorm}
+    />
+  ) : route.name === "knowledge" ? (
+    <KnowledgeList workspace={workspace} now={now} onOpen={openPage} />
+  ) : route.name === "thread" ? (
+    <ThreadView
+      key={route.id}
+      threadId={route.id}
+      boardTasks={board.tasks}
+      agents={board.agents}
+      now={now}
+      onBack={openThreads}
+      onOpenTask={openTask}
+      onOpenBrainstorm={openBrainstorm}
+    />
+  ) : route.name === "threads" ? (
+    <ThreadList workspace={workspace} now={now} onOpen={openThread} />
+  ) : route.name === "brainstorm" ? (
+    <BrainstormView
+      key={route.id}
+      brainstormId={route.id}
+      agents={board.agents}
+      now={now}
+      onBack={openBrainstorms}
+      onOpenTask={openTask}
+      onOpenThread={openThread}
+    />
+  ) : route.name === "brainstorms" ? (
+    <BrainstormList workspace={workspace} now={now} onOpen={openBrainstorm} onOpenTask={openTask} />
+  ) : route.name === "digest" ? (
+    <Digest
+      workspace={workspace}
+      now={now}
+      onOpenTask={openTask}
+      onOpenThread={openThread}
+      onOpenPage={openPage}
+      onOpenBrainstorm={openBrainstorm}
+    />
+  ) : (
+    <Board
+      live={board}
+      now={now}
+      workspace={workspace}
+      onOpenTask={openTask}
+      onOpenThread={openThread}
+      onConnect={() => setConnectOpen(true)}
+    />
+  );
 
   return (
-    <AppShell
-      sidebar={
-        <Sidebar
-          projects={projects}
-          selectedProjectId={selectedProjectId}
-          onSelectProject={setSelectedProjectId}
-          onCreateProject={handleCreateProject}
-        />
-      }
-      main={
-        <MainSection
-          project={selectedProject}
-          tasks={sortedTasks}
-          updates={updates}
-          onCreateTask={handleCreateTask}
-          onCreateUpdate={handleCreateUpdate}
-          onCreateMilestone={handleCreateMilestone}
-          onUpdateMilestone={handleUpdateMilestone}
-          onDeleteMilestone={handleDeleteMilestone}
-          onUpdateTask={handleUpdateTask}
-          onDeleteTask={handleDeleteTask}
-          onAdjustTaskDates={handleAdjustTaskDates}
-          onMoveTaskDates={handleMoveTaskDates}
-          onReorderTasks={handleReorderTasks}
-          milestones={milestones}
-          onMoveMilestone={handleMoveMilestone}
-          onUpdateProject={handleUpdateProject}
-          loading={isLoading}
-          error={error}
-        />
-      }
-    />
+    <ToastProvider>
+      <AppShell
+        sidebar={
+          <Sidebar
+            tasks={board.tasks}
+            agents={board.agents}
+            workspaces={board.workspaces}
+            workspace={workspace}
+            onWorkspace={setWorkspace}
+            onBoard={openBoard}
+            onDigest={openDigest}
+            onBrainstorms={openBrainstorms}
+            onThreads={openThreads}
+            onKnowledge={openKnowledge}
+            route={route.name}
+            onConnect={() => setConnectOpen(true)}
+            now={now}
+          />
+        }
+        main={main}
+      />
+      <Modal
+        open={connectOpen}
+        onClose={() => setConnectOpen(false)}
+        title="Connect agents"
+        description="One message for every agent: once connected, its sessions show up on the board."
+        width={620}
+      >
+        <ConnectAgents />
+      </Modal>
+    </ToastProvider>
   );
 };

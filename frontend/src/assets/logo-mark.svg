@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Lineo">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9a8cff"/>
+      <stop offset="1" stop-color="#5541d4"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop offset=".45" stop-color="#fff" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#tile)"/>
+  <g fill="none" stroke="#fff" stroke-linecap="round" stroke-width="5">
+    <path d="M20 14 V34 Q20 44 30 44"/>
+    <path d="M30 44 H44" stroke-opacity=".38"/>
+  </g>
+  <circle cx="20" cy="14" r="4.6" fill="#fff"/>
+  <circle cx="20" cy="27.5" r="3.9" fill="#7a68f0" stroke="#fff" stroke-width="2.6"/>
+  <circle cx="30" cy="44" r="12" fill="url(#halo)"/>
+  <circle cx="30" cy="44" r="5.6" fill="#fff"/>
+  <circle cx="45" cy="44" r="3.3" fill="#6c5ae6" stroke="#fff" stroke-opacity=".55" stroke-width="2.3"/>
+</svg>

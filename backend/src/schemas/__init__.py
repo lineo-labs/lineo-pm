@@ -1,18 +1,30 @@
 """Public schema exports for API request/response models."""
 
-from src.schemas.project import ProjectCreate, ProjectOut, ProjectUpdate
-from src.schemas.task import TaskCreate, TaskOut, TaskReorder, TaskUpdate
-from src.schemas.relation import RelationOut, RelationCreate, RelationUpdate
+from src.schemas.agent import AgentEventOut, AgentOut, MessageCreate, MessageOut
+from src.schemas.task import (
+    ActivityCreate,
+    ActivityOut,
+    ActivityReject,
+    ActivityReorder,
+    ActivityUpdate,
+    TaskCard,
+    TaskCreate,
+    TaskOut,
+    TaskUpdate,
+)
 
 __all__ = [
-    "ProjectCreate",
-    "ProjectOut",
-    "ProjectUpdate",
+    "ActivityCreate",
+    "ActivityOut",
+    "ActivityReject",
+    "ActivityReorder",
+    "ActivityUpdate",
+    "AgentEventOut",
+    "AgentOut",
+    "MessageCreate",
+    "MessageOut",
+    "TaskCard",
     "TaskCreate",
     "TaskOut",
-    "TaskReorder",
     "TaskUpdate",
-    "RelationOut",
-    "RelationCreate",
-    "RelationUpdate",
 ]

@@ -1,0 +1,49 @@
+---
+title: Installation
+---
+
+# Installation
+
+## Prerequisites
+
+- [Docker](https://docs.docker.com/get-docker/) with [Docker Compose](https://docs.docker.com/compose/install/) v2.
+
+Nothing else is needed: the stack runs in containers built from official images, and the dependencies are installed when the containers start.
+
+## Start Lineo
+
+```bash
+git clone https://github.com/lineo-labs/lineo-pm.git
+cd lineo-pm
+docker compose -f docker-compose.dev.yml up -d
+```
+
+The first start installs the Python and Node dependencies, so it takes a minute or two. Then:
+
+| Service | URL |
+|---|---|
+| Web UI | [http://localhost:5173](http://localhost:5173) |
+| Backend API docs | [http://localhost:8000/docs](http://localhost:8000/docs) |
+| MCP endpoint | `http://localhost:8000/mcp` |
+| Setup instructions for agents | [http://localhost:8000/setup](http://localhost:8000/setup) |
+
+The database schema is created and migrated automatically on startup (Alembic). On an empty database a demo task is created on the board.
+
+## Configuration
+
+Set these on the `backend` service:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DATABASE_URL` | `postgresql+psycopg://lineo:lineo@localhost:5432/lineo` | SQLAlchemy URL (SQLite works too) |
+| `LINEO_TOKEN` | empty | Shared secret required on `/mcp` and `/api/agent-hooks` (`Authorization: Bearer …`) |
+| `CORS_ORIGINS` | `http://localhost:5173` | Comma separated UI origins |
+| `MCP_ALLOWED_HOSTS` | `127.0.0.1:*,localhost:*,[::1]:*,backend:*,host.docker.internal:*` | `Host` headers accepted on `/mcp` (`*` disables the check) |
+
+## Troubleshooting
+
+**Containers can't resolve names (`EAI_AGAIN`, `Temporary failure resolving`).** On corporate networks the containers inherit the host's VPN DNS servers, which may be unreachable. The compose file already gives the containers public resolvers (`1.1.1.1`, `8.8.8.8`); if your network blocks them, replace them with your company's DNS servers.
+
+**An agent running in a container can't reach Lineo.** Inside a container `localhost` is the container itself: use `http://host.docker.internal:8000` (start the container with `--add-host=host.docker.internal:host-gateway`).
+
+**Upgrading an existing database.** Older databases are converted on startup: the scenario-based planner keeps the tasks of its baseline scenario, and projects become tasks on the board (their steps become activities). Back up the database first.

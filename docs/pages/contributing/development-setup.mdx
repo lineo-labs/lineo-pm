@@ -1,0 +1,49 @@
+---
+title: Development Setup
+---
+
+# Development Setup
+
+## With Docker Compose
+
+```bash
+docker compose -f docker-compose.dev.yml up
+```
+
+The backend runs `uvicorn --reload` on the mounted `backend/` folder and the UI runs Vite with hot reload, so edits apply immediately. `--timeout-graceful-shutdown 3` matters: the UI keeps Server-Sent Event streams open, and without a timeout a reload waits for them forever. Schema changes go in a new Alembic revision under `backend/alembic/versions/`; migrations run at startup.
+
+## Without Docker
+
+Backend (SQLite is fine locally):
+
+```bash
+cd backend
+DATABASE_URL=sqlite:///./lineo.db uv run uvicorn backend_main:app --reload --timeout-graceful-shutdown 3
+```
+
+Frontend:
+
+```bash
+cd frontend
+npm install
+VITE_API_PROXY_TARGET=http://localhost:8000 npm run dev
+```
+
+## Tests and checks
+
+```bash
+cd backend && uv run --group dev pytest     # backend tests (SQLite, Alembic-migrated)
+cd frontend && npx tsc --noEmit             # type check
+cd frontend && npm run build                # production build
+```
+
+## Trying changes with a real agent
+
+Point an agent at your local backend (see [Connect Claude Code](/guides/connect-claude-code)). The repository's own `.claude/settings.json` can use `integrations/claude-code/scripts/lineo-hook.mjs` directly, so changes to the hook script apply on the next hook call.
+
+## Branches
+
+- `main` — stable
+- `dev` — active development, target for pull requests
+
+Branch off `dev` (`feature/...`, `bugfix/...`) and open a focused pull request against it.
