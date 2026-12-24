@@ -1,7 +1,9 @@
 import logo from "../assets/logo-mark.svg";
+import type { Route } from "../App";
 import type { Agent, TaskCard } from "../lib/types";
 import { isLive } from "../lib/format";
 import { Icon } from "./ui/Icon";
+import { Menu, MenuItem } from "./ui/Menu";
 
 interface SidebarProps {
   tasks: TaskCard[];
@@ -14,7 +16,7 @@ interface SidebarProps {
   onBrainstorms: () => void;
   onThreads: () => void;
   onKnowledge: () => void;
-  route: "board" | "digest" | "task" | "brainstorms" | "brainstorm" | "threads" | "thread" | "knowledge" | "page";
+  route: Route["name"];
   onConnect: () => void;
   now: number;
 }
@@ -62,16 +64,63 @@ export const Sidebar = ({
         <span className="ml-auto rounded-md border border-line/10 px-1.5 py-px text-2xs text-fg-subtle">beta</span>
       </header>
 
+      <div className="px-2 pb-2">
+        <Menu
+          trigger={({ open: menuOpen, toggle }) => (
+            <button
+              type="button"
+              onClick={toggle}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              className="flex w-full items-center gap-2.5 rounded-lg border border-line/[0.08] bg-surface-2/60 px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-line/[0.05]"
+            >
+              <span className="text-fg-subtle">
+                <Icon name={workspace ? "folder" : "layers"} size={15} />
+              </span>
+              <span className="min-w-0 flex-1 truncate font-medium">{workspace ?? "All workspaces"}</span>
+              <Icon name="chevronDown" size={13} className="text-fg-subtle" />
+            </button>
+          )}
+        >
+          {(close) => (
+            <div className="scroll-thin flex max-h-80 min-w-[216px] flex-col overflow-y-auto">
+              <ScopeOption
+                active={!workspace}
+                icon="layers"
+                label="All workspaces"
+                count={open()}
+                onSelect={() => {
+                  close();
+                  onWorkspace(undefined);
+                }}
+              />
+              {workspaces.length > 0 && <div className="my-1 border-t border-line/[0.07]" />}
+              {workspaces.map((ws) => (
+                <ScopeOption
+                  key={ws}
+                  active={workspace === ws}
+                  icon="folder"
+                  label={ws}
+                  count={open(ws)}
+                  onSelect={() => {
+                    close();
+                    onWorkspace(ws);
+                  }}
+                />
+              ))}
+              {workspaces.length === 0 && <p className="px-2 py-1 text-xs text-fg-faint">Workspaces appear when agents connect.</p>}
+            </div>
+          )}
+        </Menu>
+      </div>
+
       <nav className="flex flex-col gap-px px-2">
         <Item
-          active={!workspace && (route === "board" || route === "task")}
-          onClick={() => {
-            onWorkspace(undefined);
-            onBoard();
-          }}
+          active={route === "board" || route === "task"}
+          onClick={onBoard}
           icon={<Icon name="layers" size={15} />}
           label="Board"
-          count={open()}
+          count={open(workspace)}
         />
         <Item
           active={route === "threads" || route === "thread"}
@@ -111,25 +160,7 @@ export const Sidebar = ({
         </div>
       )}
 
-      <div className="mt-5 flex items-center justify-between px-4">
-        <span className="panel-title">Workspaces</span>
-      </div>
-      <nav className="scroll-thin mt-1.5 flex flex-1 flex-col gap-px overflow-y-auto px-2 pb-3">
-        {workspaces.length === 0 && <p className="px-2 py-1 text-xs text-fg-faint">Appear when agents connect.</p>}
-        {workspaces.map((ws) => (
-          <Item
-            key={ws}
-            active={workspace === ws}
-            onClick={() => {
-              onWorkspace(ws);
-              if (route === "task" || route === "brainstorm" || route === "thread" || route === "page") onBoard();
-            }}
-            icon={<Icon name="folder" size={15} />}
-            label={ws}
-            count={open(ws)}
-          />
-        ))}
-      </nav>
+      <div className="flex-1" />
 
       <footer className="border-t border-line/[0.06] p-3">
         <button type="button" className="btn-secondary w-full" onClick={onConnect}>
@@ -140,3 +171,24 @@ export const Sidebar = ({
     </div>
   );
 };
+
+const ScopeOption = ({
+  active,
+  icon,
+  label,
+  count,
+  onSelect,
+}: {
+  active: boolean;
+  icon: "layers" | "folder";
+  label: string;
+  count: number;
+  onSelect: () => void;
+}) => (
+  <MenuItem active={active} onSelect={onSelect}>
+    <Icon name={icon} size={14} className="text-fg-subtle" />
+    <span className="min-w-0 flex-1 truncate">{label}</span>
+    {count > 0 && <span className="text-2xs tabular-nums text-fg-subtle">{count}</span>}
+    <span className="w-3.5">{active && <Icon name="check" size={13} className="text-accent-fg" />}</span>
+  </MenuItem>
+);

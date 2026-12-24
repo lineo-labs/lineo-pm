@@ -21,19 +21,21 @@ def exchange(client, prompt, answer, **extra):
 
 async def test_a_long_discussion_is_distilled_once_when_the_agent_stops(client):
     hook(client, "SessionStart", source="startup")
-    assert exchange(client, "Let's think about threads as containers of tasks", "A thread is a line of work.") == {}
-    exchange(client, "who creates the threads?", "Both could.")
-    out = exchange(client, "and can a brainstorm feed several threads of tasks?", "Probably yes.")
-    # 6 messages, none distilled: the stop is held once with the request
-    assert out["decision"] == "block" and "Distill brainstorm #" in out["reason"] and "6 messages" in out["reason"]
-    brainstorm_id = int(out["reason"].split("Distill brainstorm #")[1].split()[0])
-    again = hook(client, "Stop", stop_hook_active=True)
-    assert again == {}  # never twice in a row
-
     async with Client(mcp) as session:
         async def call(tool, **args):
             result = await session.call_tool(tool, {"agent_key": "sess", **args})
             return result if result.is_error else text(result)
+
+        hook(client, "UserPromptSubmit", prompt="/brainstorm threads as containers of tasks")
+        await call("open_brainstorm", topic="threads as containers of tasks")
+        assert hook(client, "Stop", transcript=[{"kind": "text", "text": "A thread is a line of work."}]) == {}
+        exchange(client, "who creates the threads?", "Both could.")
+        out = exchange(client, "and can a brainstorm feed several threads of tasks?", "Probably yes.")
+        # 6 messages, none distilled: the stop is held once with the request
+        assert out["decision"] == "block" and "Distill brainstorm #" in out["reason"] and "6 messages" in out["reason"]
+        brainstorm_id = int(out["reason"].split("Distill brainstorm #")[1].split()[0])
+        again = hook(client, "Stop", stop_hook_active=True)
+        assert again == {}  # never twice in a row
 
         first = await call("note_ideas", brainstorm_id=brainstorm_id, title="Threads",
                            summary="Threads group tasks toward a goal; who creates them is open.",
@@ -60,23 +62,29 @@ async def test_a_long_discussion_is_distilled_once_when_the_agent_stops(client):
     assert client.get(f"/api/brainstorms/{brainstorm_id}").json()["undistilled"] == 0
 
 
-async def test_topic_change_and_tasks_ask_to_distill_what_they_leave(client):
+async def test_another_brainstorm_and_tasks_ask_to_distill_what_they_leave(client):
     hook(client, "SessionStart", source="startup")
-    exchange(client, "Let's discuss pricing for teams and seats", "Per-seat pricing could work for teams.")
-    exchange(client, "what about seats for small teams pricing?", "A free tier for small teams.")
     async with Client(mcp) as session:
-        listed = text(await session.call_tool("list_brainstorms", {"agent_key": "sess"}))
-        assert "No brainstorms" in listed  # untitled and without notes: provisional
-        # another topic: the pricing discussion left behind should be distilled
-        out = hook(client, "UserPromptSubmit", prompt="the board UI doesn't refresh by itself after an agent finishes")
-        assert "moved to another topic" in out["hookSpecificOutput"]["additionalContext"]
+        async def call(tool, key="sess", **args):
+            return text(await session.call_tool(tool, {"agent_key": key, **args}))
+
+        hook(client, "UserPromptSubmit", prompt="/brainstorm pricing for teams and seats")
+        await call("open_brainstorm", topic="pricing for teams and seats")
+        hook(client, "Stop", transcript=[{"kind": "text", "text": "Per-seat pricing could work for teams."}])
+        exchange(client, "what about seats for small teams pricing?", "A free tier for small teams.")
+        assert "No brainstorms" in await call("list_brainstorms")  # untitled and without notes: provisional
+        # another discussion: the pricing one left behind should be distilled
+        hook(client, "UserPromptSubmit", prompt="/brainstorm the board UI refresh")
+        assert "The conversation left this discussion" in await call("open_brainstorm", topic="the board UI refresh")
 
         # a task coming out of a discussion: fix its decisions first
         hook(client, "SessionStart", session_id="s2", source="startup")
-        exchange(client, "Lineo as a second brain: knowledge pages compiled per task", "Pages per task.", session_id="s2")
+        hook(client, "UserPromptSubmit", session_id="s2", prompt="/brainstorm Lineo as a second brain")
+        await call("open_brainstorm", key="s2", topic="Lineo as a second brain")
+        hook(client, "Stop", session_id="s2", transcript=[{"kind": "text", "text": "Pages per task."}])
         exchange(client, "pages compiled when the task closes, by the agent", "Yes.", session_id="s2")
         hook(client, "UserPromptSubmit", session_id="s2", prompt="ok")
-        started = text(await session.call_tool("start_task", {"agent_key": "s2", "title": "Knowledge pages", "force": True}))
+        started = await call("start_task", key="s2", title="Knowledge pages", force=True)
         assert "This task comes out of a discussion" in started and "note_ideas(brainstorm_id=" in started
 
 

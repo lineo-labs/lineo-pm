@@ -58,7 +58,10 @@ def test_usage_outside_tasks_goes_to_the_brainstorm(client, db):
     from src.db.models import TokenUsage
 
     hook(client, "SessionStart", source="startup")
-    hook(client, "UserPromptSubmit", prompt="Let's think about pricing")
+    from src.services import brainstorm_service, plan_service
+
+    hook(client, "UserPromptSubmit", prompt="/brainstorm pricing")
+    brainstorm_service.open_for_agent(db, plan_service.require_agent(db, "sess"), "pricing")
     hook(client, "Stop", transcript=[{"kind": "text", "text": "Per seat."}], usage=[usage("b1", None, 30)])
     row = db.query(TokenUsage).filter(TokenUsage.message_id == "b1").one()
     assert row.task_id is None and row.brainstorm_id is not None and row.output == 30

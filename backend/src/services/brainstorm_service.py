@@ -1,18 +1,21 @@
 """Brainstorms: the conversation an agent has with the human outside an open task.
 
 Questions, research and taking stock are not work, so they don't become tasks; but ideas come out
-of them. Every request an agent gets while it is not on an open task is filed under the session's
-brainstorm (a recent open one is reused, otherwise one is started). The agent titles it and notes
-ideas, decisions, open questions and references as they come up. When a request turns into work,
-the task takes that request and is linked to the brainstorm it came out of
-(see `plan_service._adopt_conversation`); a brainstorm that was only that request is dropped.
+of them. The human decides which conversations are worth keeping: `/brainstorm [topic]` makes the
+agent call `open_brainstorm`, which files the conversation from that request on under a brainstorm
+(a new one, or an earlier discussion on the topic the agent picks with `join_brainstorm`). Without
+it nothing is filed. The agent titles the brainstorm and notes ideas, decisions, open questions and
+references as they come up. It ends by itself: another `/brainstorm`, work starting on a task, or a
+few idle hours. When a request turns into work the task takes that request and is linked to the
+brainstorm it came out of (see `plan_service._adopt_conversation`); once the task is done the
+conversation goes back to that brainstorm.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from src.db.models import Agent, AgentEvent, Brainstorm, BrainstormNote, Task, ThreadBrainstorm
@@ -20,10 +23,12 @@ from src.db.models.brainstorm import BRAINSTORM_STATUSES, NOTE_KINDS
 from src.services import plan_service
 from src.services.plan_service import CONVERSATION_TYPES, NotFound, OPEN_TASK_STATUSES, PlanError
 
-# a request within this time of the session's last brainstorm continues it
-REUSE_WITHIN = timedelta(hours=3)
-# earlier discussions considered when a new one starts
+# a brainstorm idle this long is over: the next request is no longer part of it
+IDLE_AFTER = timedelta(hours=3)
+# earlier discussions considered when a brainstorm opens on a topic
 SUGGEST_WITHIN = timedelta(days=90)
+# earlier discussions offered to the agent when a brainstorm opens on a topic
+CANDIDATES = 5
 NOTE_ICONS = {"idea": "💡", "decision": "✅", "question": "❓", "reference": "🔗"}
 
 
@@ -50,68 +55,39 @@ def current(db: Session, agent: Agent) -> Brainstorm | None:
     return brainstorm if brainstorm is not None and brainstorm.status == "open" else None
 
 
-# a request with fewer meaningful words than this is a follow-up ("ok, do it", "yes"): it continues
-FOLLOW_UP_WORDS = 3
-# an on-topic request shares at least this many words, and this share of its own, with the brainstorm
-ON_TOPIC_SHARED = 2
-ON_TOPIC_SHARE = 0.3
+def _after_task(db: Session, agent: Agent) -> Brainstorm | None:
+    """The open brainstorm the agent's just finished task came out of: the discussion resumes there."""
+    task = db.get(Task, agent.task_id) if agent.task_id else None
+    if task is None or task.status in OPEN_TASK_STATUSES or task.brainstorm_id is None:
+        return None
+    brainstorm = db.get(Brainstorm, task.brainstorm_id)
+    return brainstorm if brainstorm is not None and brainstorm.status == "open" else None
 
 
-def _just_joined(db: Session, agent: Agent, brainstorm: Brainstorm) -> bool:
-    """The agent joined `brainstorm` (join_brainstorm) and no request came since: the next one continues it."""
-    last = (db.query(AgentEvent)
-            .filter(AgentEvent.agent_id == agent.id, AgentEvent.type.in_(("prompt", "brainstorm_joined")))
-            .order_by(AgentEvent.id.desc()).first())
-    return last is not None and last.type == "brainstorm_joined" and (last.payload or {}).get("brainstorm_id") == brainstorm.id
+def conversation_home(db: Session, agent: Agent, new_request: bool = False) -> Brainstorm | None:
+    """The brainstorm the agent's conversation goes to now, or None (on a task, or not filed).
 
-
-def continues(db: Session, brainstorm: Brainstorm, request: str) -> bool:
-    """Whether a request carries on `brainstorm`: a short follow-up, or words in common with its
-    title, notes and earlier requests. Otherwise it is another topic."""
-    words = plan_service._keywords(request)
-    if len(words) < FOLLOW_UP_WORDS:
-        return True
-    prompts = (db.query(AgentEvent).filter(AgentEvent.brainstorm_id == brainstorm.id, AgentEvent.type == "prompt")
-               .order_by(AgentEvent.id.desc()).limit(10).all())
-    known = plan_service._keywords(" ".join([brainstorm.title or "", *(n.text for n in notes_of(db, brainstorm.id)),
-                                             *(plan_service.conversation_text(p) for p in prompts)]))
-    shared = words & known
-    return len(shared) >= ON_TOPIC_SHARED and len(shared) / len(words) >= ON_TOPIC_SHARE
-
-
-def conversation_home(db: Session, agent: Agent, new_request: bool = False, request: str | None = None) -> Brainstorm | None:
-    """The brainstorm the agent's conversation goes to now, or None when it belongs to a task.
-
-    An open task always wins. Otherwise a new request continues the session's brainstorm (the current
-    one, or a recent one) when it is on its topic, and starts a new one when it is not; what the agent
-    says goes to the brainstorm only once a request put it there, so the wrap-up written right after
-    `finish_task` stays on the finished task.
+    An open task always wins. Otherwise the conversation goes to the brainstorm the human opened
+    with `/brainstorm`, until it idles for IDLE_AFTER. A new request after a task that came out of a
+    brainstorm goes back to it. What the agent says goes to a brainstorm only once a request put it
+    there, so the wrap-up written right after `finish_task` stays on the finished task.
     """
     if _on_open_task(db, agent):
         return None
     brainstorm = current(db, agent)
     if new_request:
         owner = master(db, agent)
-        brainstorm = brainstorm or recent_of_session(db, owner)
-        if brainstorm is None or (request and not is_new(db, brainstorm) and not _just_joined(db, owner, brainstorm)
-                                  and not continues(db, brainstorm, request)):
-            brainstorm = start(db, owner)
-        owner.brainstorm_id = brainstorm.id
+        if brainstorm is not None and brainstorm.updated_at < datetime.utcnow() - IDLE_AFTER:
+            brainstorm = None
+        brainstorm = brainstorm or _after_task(db, owner)
+        owner.brainstorm_id = brainstorm.id if brainstorm else None
+        if owner.task_id is not None:
+            # the finished task is behind: a request outside a brainstorm is no longer its conversation
+            owner.task_id = None
+            owner.current_activity_id = None
     if brainstorm is not None:
         brainstorm.updated_at = datetime.utcnow()
     return brainstorm
-
-
-def recent_of_session(db: Session, agent: Agent) -> Brainstorm | None:
-    """The session's open brainstorm touched within REUSE_WITHIN, if any."""
-    session = plan_service.root_session(db, master(db, agent))
-    return (
-        db.query(Brainstorm)
-        .filter(Brainstorm.session == session, Brainstorm.status == "open",
-                Brainstorm.updated_at >= datetime.utcnow() - REUSE_WITHIN)
-        .order_by(Brainstorm.updated_at.desc(), Brainstorm.id.desc())
-        .first()
-    )
 
 
 def start(db: Session, agent: Agent, title: str | None = None, session: str | None = None) -> Brainstorm:
@@ -128,6 +104,56 @@ def start(db: Session, agent: Agent, title: str | None = None, session: str | No
     db.add(brainstorm)
     db.flush()
     return brainstorm
+
+
+def _adopt_loose(db: Session, owner: Agent, brainstorm: Brainstorm, leaving: Brainstorm | None = None) -> None:
+    """File under `brainstorm` the conversation since the owner's latest request that is on no task
+    and no brainstorm, or on the brainstorm it is `leaving` (the request that opened it, and what the
+    agent said since)."""
+    last_prompt = (db.query(AgentEvent.id).filter(AgentEvent.agent_id == owner.id, AgentEvent.type == "prompt")
+                   .order_by(AgentEvent.id.desc()).first())
+    if last_prompt is None:
+        return
+    (db.query(AgentEvent)
+     .filter(AgentEvent.agent_id == owner.id, AgentEvent.id >= last_prompt[0], AgentEvent.type.in_(CONVERSATION_TYPES),
+             AgentEvent.task_id.is_(None),
+             AgentEvent.brainstorm_id.is_(None) if leaving is None
+             else or_(AgentEvent.brainstorm_id.is_(None), AgentEvent.brainstorm_id == leaving.id))
+     .update({AgentEvent.brainstorm_id: brainstorm.id}, synchronize_session=False))
+
+
+def _is_fresh(db: Session, brainstorm: Brainstorm) -> bool:
+    """Just opened: no title, no notes, no task. Nothing is lost if its conversation moves elsewhere."""
+    return not brainstorm.title and not (
+        db.query(BrainstormNote.id).filter(BrainstormNote.brainstorm_id == brainstorm.id).first()
+        or db.query(Task.id).filter(Task.brainstorm_id == brainstorm.id).first()
+    )
+
+
+def open_for_agent(db: Session, agent: Agent, topic: str | None = None) -> tuple[Brainstorm, list[Brainstorm], Brainstorm | None]:
+    """The human asked to keep this conversation (`/brainstorm [topic]`): file it under a new brainstorm
+    from the latest request on. Returns (the brainstorm, earlier discussions that may be the same topic,
+    the brainstorm left behind if it needs distilling)."""
+    if _on_open_task(db, agent):
+        raise PlanError(f"You are on task #{agent.task_id}: its conversation belongs to it. Tell the human, and "
+                        "open the brainstorm once the task is finished (finish_task).")
+    owner = master(db, agent)
+    previous = current(db, owner)
+    brainstorm = start(db, owner)
+    owner.brainstorm_id = brainstorm.id
+    _adopt_loose(db, owner, brainstorm, leaving=previous)
+    if previous is not None and _is_fresh(db, previous) \
+            and not db.query(AgentEvent.id).filter(AgentEvent.brainstorm_id == previous.id,
+                                                   AgentEvent.type.in_(CONVERSATION_TYPES)).first():
+        delete(db, previous, commit=False)  # opened twice in a row: nothing was said in the first one
+        previous = None
+    plan_service.log_event(db, "brainstorm_opened", f"{owner.name} opened a brainstorm"
+                           + (f" on '{topic.strip()[:120]}'" if topic and topic.strip() else ""), owner,
+                           payload={"brainstorm_id": brainstorm.id}, brainstorm_id=brainstorm.id)
+    found = candidates(db, topic, brainstorm.workspace, exclude_id=brainstorm.id) if topic and topic.strip() else []
+    left = previous if previous is not None and undistilled(db, previous) >= 2 else None
+    db.commit()
+    return brainstorm, found, left
 
 
 def get(db: Session, brainstorm_id: int) -> Brainstorm:
@@ -169,9 +195,8 @@ def note_for_agent(
     title, `summary` (where the discussion is), questions answered (`resolve`), ideas overtaken
     (`supersede`). Notes are valid at once. It moves the distillation cursor to the latest message.
 
-    A title names an untitled brainstorm. A different title on a titled one means the topic changed:
-    a new brainstorm starts with that title and takes the latest request (and what followed it), so
-    the earlier discussion keeps its name and its notes.
+    Without a current brainstorm one is started, with the conversation since the latest request: the
+    agent keeps ideas when the human asks, even without `/brainstorm`. `title` names or renames it.
     """
     owner = master(db, agent)
     if brainstorm_id is not None:
@@ -184,10 +209,9 @@ def note_for_agent(
                                 "brainstorm_id to distill a brainstorm. Brainstorms collect conversation outside tasks.")
             brainstorm = start(db, owner)
             owner.brainstorm_id = brainstorm.id
+            _adopt_loose(db, owner, brainstorm)
     title = (title or "").strip()[:255]
-    if title and brainstorm.title and title.lower() != brainstorm.title.lower() and brainstorm_id is None:
-        brainstorm = _split(db, owner, brainstorm, title)
-    elif title:
+    if title:
         brainstorm.title = title
     add_notes(db, brainstorm, notes, agent)
     _mark_notes(db, brainstorm, resolve or [], "question", "resolved")
@@ -255,11 +279,11 @@ def stop_nudge(db: Session, agent: Agent) -> str | None:
     return distill_request(db, brainstorm, "Before you stop: this discussion has grown since it was last distilled.")
 
 
-def topic_change_hint(db: Session, previous: Brainstorm | None, home: Brainstorm | None) -> str | None:
-    """The request moved to another topic: the discussion left behind should be distilled."""
-    if previous is None or home is None or previous.id == home.id or undistilled(db, previous) < 2:
+def left_behind_hint(db: Session, previous: Brainstorm | None, home: Brainstorm | None) -> str | None:
+    """The conversation left a brainstorm (it idled, or another one opened): distill what it left behind."""
+    if previous is None or (home is not None and previous.id == home.id) or undistilled(db, previous) < 2:
         return None
-    return distill_request(db, previous, "The conversation moved to another topic.")
+    return distill_request(db, previous, "The conversation left this discussion.")
 
 
 def task_hint(db: Session, task: Task) -> str | None:
@@ -272,28 +296,21 @@ def task_hint(db: Session, task: Task) -> str | None:
     return distill_request(db, brainstorm, "This task comes out of a discussion: before starting, keep what led to it.")
 
 
-def _split(db: Session, owner: Agent, previous: Brainstorm, title: str) -> Brainstorm:
-    """Start a brainstorm on a new topic with the owner's latest request and what came after it."""
-    fresh = start(db, owner, title=title)
-    last_prompt = (db.query(AgentEvent.id)
-                   .filter(AgentEvent.brainstorm_id == previous.id, AgentEvent.type == "prompt")
-                   .order_by(AgentEvent.id.desc()).first())
-    if last_prompt is not None:
-        (db.query(AgentEvent)
-         .filter(AgentEvent.brainstorm_id == previous.id, AgentEvent.id >= last_prompt[0])
-         .update({AgentEvent.brainstorm_id: fresh.id}, synchronize_session=False))
-    owner.brainstorm_id = fresh.id
-    db.flush()
-    return fresh
-
-
 def join(db: Session, agent: Agent, brainstorm_id: int) -> Brainstorm:
-    """Continue an earlier brainstorm: the next conversation outside tasks goes to it."""
+    """Continue an earlier brainstorm: the conversation outside tasks goes to it from the latest request
+    on. A brainstorm the agent had just opened (`/brainstorm` on a topic discussed before) moves into it."""
     brainstorm = get(db, brainstorm_id)
     brainstorm.status = "open"
     brainstorm.updated_at = datetime.utcnow()
     owner = master(db, agent)
+    previous = current(db, owner)
+    if previous is not None and previous.id != brainstorm.id and _is_fresh(db, previous):
+        (db.query(AgentEvent).filter(AgentEvent.brainstorm_id == previous.id)
+         .update({AgentEvent.brainstorm_id: brainstorm.id}, synchronize_session=False))
+        delete(db, previous, commit=False)
     owner.brainstorm_id = brainstorm.id
+    if not _on_open_task(db, owner):
+        _adopt_loose(db, owner, brainstorm)
     plan_service.log_event(db, "brainstorm_joined", f"{owner.name} joined brainstorm '{title_of(brainstorm)}'", owner,
                            payload={"brainstorm_id": brainstorm.id}, brainstorm_id=brainstorm.id)
     db.commit()
@@ -367,13 +384,14 @@ def cleanup(db: Session, workspace: str | None = None) -> list[int]:
     return ids
 
 
-def delete(db: Session, brainstorm: Brainstorm) -> None:
+def delete(db: Session, brainstorm: Brainstorm, commit: bool = True) -> None:
     db.query(Agent).filter(Agent.brainstorm_id == brainstorm.id).update({Agent.brainstorm_id: None})
     db.query(Task).filter(Task.brainstorm_id == brainstorm.id).update({Task.brainstorm_id: None})
     db.query(AgentEvent).filter(AgentEvent.brainstorm_id == brainstorm.id).delete()
     db.query(ThreadBrainstorm).filter(ThreadBrainstorm.brainstorm_id == brainstorm.id).delete()
     db.delete(brainstorm)
-    db.commit()
+    if commit:
+        db.commit()
 
 
 # --------------------------------------------------------------------------- reading
@@ -404,14 +422,6 @@ def sessions(db: Session, brainstorm: Brainstorm) -> list[dict]:
     return plan_service.sessions_of(db, items, brainstorm.session)
 
 
-def is_new(db: Session, brainstorm: Brainstorm) -> bool:
-    """Nothing in it yet: no conversation, no notes, no title."""
-    return not brainstorm.title and not (
-        db.query(AgentEvent.id).filter(AgentEvent.brainstorm_id == brainstorm.id).first()
-        or db.query(BrainstormNote.id).filter(BrainstormNote.brainstorm_id == brainstorm.id).first()
-    )
-
-
 def similar(db: Session, request: str, workspace: str | None, exclude_id: int | None = None) -> list[Brainstorm]:
     """Earlier brainstorms of the workspace (titled or with notes) that the request seems to continue."""
     q = db.query(Brainstorm).filter(Brainstorm.updated_at >= datetime.utcnow() - SUGGEST_WITHIN)
@@ -434,19 +444,32 @@ def similar(db: Session, request: str, workspace: str | None, exclude_id: int | 
     return [b for _, b in ranked]
 
 
-def suggestion(db: Session, brainstorm: Brainstorm, request: str) -> str | None:
-    """A [LINEO] hint when a just-started brainstorm looks like an earlier discussion."""
-    found = similar(db, request, brainstorm.workspace, exclude_id=brainstorm.id)[:2]
-    if not found:
-        return None
-    notes, _, tasks = _counts(db, [b.id for b in found])
-    lines = ["[LINEO] This request looks like an earlier discussion:"]
-    for b in found:
-        meta = ", ".join(filter(None, [f"{notes.get(b.id, 0)} notes", f"{tasks[b.id]} tasks" if tasks.get(b.id) else None,
-                                       f"last {b.updated_at:%Y-%m-%d}"]))
-        lines.append(f"- brainstorm #{b.id} {title_of(b)} ({meta})")
-    lines.append(f"If it is, call join_brainstorm(brainstorm_id={found[0].id}) to continue it (you get its notes); "
-                 "otherwise ignore this.")
+def candidates(db: Session, topic: str, workspace: str | None, exclude_id: int | None = None) -> list[Brainstorm]:
+    """Earlier discussions the agent chooses from when a brainstorm opens on `topic`: the ones that share
+    words with it first, then the latest of the workspace (the agent judges what is the same topic)."""
+    found = similar(db, topic, workspace, exclude_id=exclude_id)[:CANDIDATES]
+    if len(found) < CANDIDATES:
+        recent = [b for b in listing(db, workspace, since=datetime.utcnow() - SUGGEST_WITHIN)
+                  if b.id != exclude_id and b not in found]
+        found += recent[:CANDIDATES - len(found)]
+    return found
+
+
+def render_opened(db: Session, brainstorm: Brainstorm, found: list[Brainstorm], left: Brainstorm | None) -> str:
+    lines = [f"Brainstorm #{brainstorm.id} opened: the conversation from the human's request on is filed under it."]
+    if found:
+        lines.append("Earlier discussions — if one of them IS this topic, call join_brainstorm(brainstorm_id=…) "
+                     "(this conversation moves there) and tell the human in one line which one you picked up; "
+                     "otherwise keep the new one:")
+        notes, _, tasks = _counts(db, [b.id for b in found])
+        for b in found:
+            meta = ", ".join(filter(None, [f"{notes.get(b.id, 0)} notes", f"{tasks[b.id]} tasks" if tasks.get(b.id) else None,
+                                           f"last {b.updated_at:%Y-%m-%d}"]))
+            lines.append(f"- #{b.id} {title_of(b)} ({meta})" + (f": {b.summary[:200]}" if b.summary else ""))
+    lines.append("Title it with note_ideas once the topic is clear, and keep ideas, decisions, open questions and "
+                 "references there as they come up.")
+    if left is not None:
+        lines.append(distill_request(db, left, "The conversation left this discussion."))
     return "\n".join(lines)
 
 

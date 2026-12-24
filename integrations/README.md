@@ -15,7 +15,7 @@ Tell any agent the same message: *"Connect this repository to Lineo: read http:/
 
 ## Claude Code
 
-`claude-code/` is a Claude Code plugin: `hooks/hooks.json`, `scripts/lineo-hook.mjs` (needs only Node, which Claude Code already has) and `.mcp.json`.
+`claude-code/` is a Claude Code plugin: `hooks/hooks.json`, `scripts/lineo-hook.mjs` (needs only Node, which Claude Code already has), `.mcp.json` and the `/brainstorm [topic]` command (`commands/brainstorm.md`), which keeps the conversation as a brainstorm.
 
 The hook script forwards each event, adds the workspace (git root of the session) and, on `PostToolUse` / `Stop` / `SubagentStop`, the new reasoning and text blocks of the session transcript (read incrementally; a subagent's transcript is read when it stops). Depending on the model, reasoning in the transcript may be summarized or not readable.
 
@@ -28,7 +28,7 @@ Set `LINEO_URL` if Lineo isn't on `http://localhost:8000`.
 | Hook | What Lineo does |
 |---|---|
 | `SessionStart` | registers the master agent, injects the protocol, its `agent_key` and the open tasks of its workspace (or its own task); after a compaction / resume also its status (current activity, notes, to-do list) |
-| `UserPromptSubmit` | if the agent has no task yet, reminds it to `join_task` or `start_task`; otherwise injects task changes and messages |
+| `UserPromptSubmit` | records the request (on the task, or on the brainstorm opened with `/brainstorm`); injects task changes and messages, and asks to distill a brainstorm left idle |
 | `SubagentStart` / `SubagentStop` | registers the subagent under its master (key `<session>:<agent_id>`) on the master's task, injects its own key and the task / stores its reasoning and marks it done; a subagent that still owns an in-progress activity is asked to complete it first |
 | `PreToolUse` | while the task is paused or stopped, or the agent waits at a checkpoint, denies every tool except Lineo's |
 | `PostToolUse` | logs the tool call, stores the `TodoWrite` list and the transcript blocks; if the task changed or messages arrived, injects a `[LINEO]` notice with the diff and the updated task |

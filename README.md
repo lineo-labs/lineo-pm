@@ -58,7 +58,7 @@ Agents put their own work on a shared board, through MCP and hooks, while they w
 
 ## A day with Lineo
 
-1. **You think out loud.** "How should agents remember past work?" — the agent answers; Lineo files the discussion as a **brainstorm**, and the agent notes the ideas, decisions and open questions that come out of it.
+1. **You think out loud.** "How should agents remember past work?" — the agent answers; type `/brainstorm` and Lineo files the discussion as a **brainstorm**, and the agent notes the ideas, decisions and open questions that come out of it.
 2. **It becomes a plan.** *Turn into a thread*: "Lineo as a memory", with a goal and a few planned tasks.
 3. **An agent works.** It starts a task on the thread, gets the thread's goal and what the other tasks produced, claims activities, spawns subagents. You watch the board, add an activity, put a checkpoint before the risky step, approve it.
 4. **It closes the loop.** On `finish_task` Lineo asks it to update the thread's "where we are" and the **knowledge page** the task changed.
@@ -95,7 +95,7 @@ Manual setup and other clients: [integrations/README.md](integrations/README.md)
 |---|---|---|
 | **Task** | A piece of work, started by an agent or written by you. Questions are not work: they don't become tasks. | [Board & tasks](https://lineo-labs.github.io/lineo-pm/concepts/board) |
 | **Activity** | An ordered step of a task, claimed by one agent; can be a checkpoint waiting for your approval. | [Activities](https://lineo-labs.github.io/lineo-pm/concepts/activities) |
-| **Brainstorm** | A discussion outside tasks, filed automatically and distilled by the agent into ideas, decisions, questions. | [Brainstorms](https://lineo-labs.github.io/lineo-pm/concepts/brainstorms) |
+| **Brainstorm** | A discussion outside tasks you keep with `/brainstorm [topic]`, distilled by the agent into ideas, decisions, questions. | [Brainstorms](https://lineo-labs.github.io/lineo-pm/concepts/brainstorms) |
 | **Thread** | A line of work toward a goal across many tasks, with a living "where we are". | [Threads](https://lineo-labs.github.io/lineo-pm/concepts/threads) |
 | **Knowledge page** | What the project knows about one topic: how it works, decisions and their why, pitfalls, code. | [Knowledge pages](https://lineo-labs.github.io/lineo-pm/concepts/knowledge) |
 | **Digest** | What changed in a period, by line of work. | [Board & tasks](https://lineo-labs.github.io/lineo-pm/concepts/board) |

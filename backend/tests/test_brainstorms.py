@@ -89,9 +89,10 @@ async def test_resume_an_earlier_brainstorm_and_human_edits(client):
         other = await call("note_ideas", notes=[])
         assert f"#{first}" in other  # same session, same brainstorm until told otherwise
         client.patch(f"/api/brainstorms/{first}", json={"status": "archived"})
-        ask(client, "Different topic: the logo")
-        second = client.get("/api/brainstorms?include_untitled=true").json()[0]["id"]
+        ask(client, "/brainstorm the logo")
+        second = int((await call("open_brainstorm", topic="the logo")).split("Brainstorm #")[1].split()[0])
         assert second != first
+        await call("note_ideas", title="Logo")
         joined = await call("join_brainstorm", brainstorm_id=first)
         assert "Pricing — open" in joined and "free self-hosted" in joined
         ask(client, "back to pricing: what about teams?")
@@ -138,7 +139,7 @@ async def test_sessions_that_started_and_continued_the_work(client):
     assert [(s["session"], s["started_it"], s["messages"]) for s in sessions] == [("s-a", True, 0), ("s-b", False, 1)]
 
 
-async def test_a_new_session_is_pointed_to_the_discussion_it_continues(client):
+async def test_brainstorm_on_a_topic_offers_earlier_discussions_and_joining_moves_the_conversation(client):
     hook(client, "SessionStart", session_id="s-old", source="startup")
     hook(client, "UserPromptSubmit", session_id="s-old", prompt="Let's think about Lineo as a second brain")
     async with Client(mcp) as session:
@@ -148,45 +149,68 @@ async def test_a_new_session_is_pointed_to_the_discussion_it_continues(client):
         old_id = int(noted.split("BRAINSTORM #")[1].split()[0])
 
         hook(client, "SessionStart", session_id="s-new", source="startup")
-        out = hook(client, "UserPromptSubmit", session_id="s-new", prompt="back to the knowledge wiki and the threads idea")
-        hint = out["hookSpecificOutput"]["additionalContext"]
-        assert f"brainstorm #{old_id} Lineo as a second brain (2 notes" in hint
-        assert f"join_brainstorm(brainstorm_id={old_id})" in hint
-
-        # only the first request of a new discussion gets the hint, and unrelated requests none
-        again = hook(client, "UserPromptSubmit", session_id="s-new", prompt="and the threads idea: more about threads?")
-        assert "earlier discussion" not in str(again)
-        hook(client, "SessionStart", session_id="s-other", source="startup")
-        other = hook(client, "UserPromptSubmit", session_id="s-other", prompt="how do I configure docker compose?")
-        assert "earlier discussion" not in str(other)
+        assert hook(client, "UserPromptSubmit", session_id="s-new",
+                    prompt="/brainstorm back to the knowledge wiki and the threads idea") == {}
+        opened = text(await session.call_tool("open_brainstorm", {"agent_key": "s-new",
+                                                                   "topic": "back to the knowledge wiki and the threads idea"}))
+        fresh_id = int(opened.split("Brainstorm #")[1].split()[0])
+        assert f"#{old_id} Lineo as a second brain (2 notes" in opened and "join_brainstorm" in opened
+        hook(client, "Stop", session_id="s-new", transcript=[{"kind": "text", "text": "Picking up the wiki."}])
 
         joined = text(await session.call_tool("join_brainstorm", {"agent_key": "s-new", "brainstorm_id": old_id}))
         assert "knowledge wiki" in joined
+        hook(client, "UserPromptSubmit", session_id="s-new", prompt="so, threads?")
+
+    # the brainstorm opened for nothing is gone, its conversation moved to the earlier one
+    assert client.get(f"/api/brainstorms/{fresh_id}").status_code == 404
+    talk = [e["payload"].get("prompt") or e["payload"].get("text")
+            for e in client.get(f"/api/brainstorms/{old_id}/conversation").json()]
+    assert talk == ["Let's think about Lineo as a second brain", "/brainstorm back to the knowledge wiki and the threads idea",
+                    "Picking up the wiki.", "so, threads?"]
 
 
-async def test_an_off_topic_request_does_not_join_the_current_brainstorm(client):
+async def test_without_brainstorm_nothing_is_filed(client):
     hook(client, "SessionStart", source="startup")
-    ask(client, "Let's think about Lineo as a second brain")
+    ask(client, "what does this function do?")
+    reply(client, "It parses the config.")
+    ask(client, "and why is it so slow?")
+    assert client.get("/api/brainstorms?include_untitled=true").json() == []
     async with Client(mcp) as session:
-        async def call(tool, **args):
-            return text(await session.call_tool(tool, {"agent_key": "sess", **args}))
+        # the human asks to keep it after all: the latest request comes with it
+        noted = text(await session.call_tool("note_ideas", {"agent_key": "sess", "title": "Config speed",
+                                                             "notes": [{"text": "cache the parsed config"}]}))
+    brainstorm_id = int(noted.split("BRAINSTORM #")[1].split()[0])
+    prompts = [e["payload"].get("prompt") for e in client.get(f"/api/brainstorms/{brainstorm_id}/conversation").json()]
+    assert prompts == ["and why is it so slow?"]
 
-        first = int((await call("note_ideas", title="Lineo as a second brain",
-                                notes=[{"text": "knowledge pages compiled when tasks close"}]))
-                    .split("BRAINSTORM #")[1].split()[0])
-        # on topic and follow-ups stay; a bug report about the UI is another topic
-        ask(client, "and the knowledge pages: who compiles them when tasks close?")
-        ask(client, "ok")
-        ask(client, "the board UI doesn't refresh by itself, cards stay stale after an agent finishes")
-        started = await call("start_task", title="Board refresh bug")
-        task_id = int(started.split("TASK #")[1].split()[0])
 
-    task = client.get(f"/api/tasks/{task_id}").json()
-    assert task["brainstorm_id"] is None
-    prompts = [e["payload"]["prompt"] for e in client.get(f"/api/brainstorms/{first}/conversation").json()]
-    assert prompts == ["Let's think about Lineo as a second brain",
-                       "and the knowledge pages: who compiles them when tasks close?", "ok"]
-    assert [b["id"] for b in client.get("/api/brainstorms?include_untitled=true").json()] == [first]
+async def test_an_idle_brainstorm_ends_and_asks_to_be_distilled(client, db):
+    from datetime import datetime, timedelta
+
+    from src.db.models import Brainstorm
+
+    hook(client, "SessionStart", source="startup")
+    ask(client, "/brainstorm pricing")
+    async with Client(mcp) as session:
+        opened = text(await session.call_tool("open_brainstorm", {"agent_key": "sess", "topic": "pricing"}))
+    brainstorm_id = int(opened.split("Brainstorm #")[1].split()[0])
+    reply(client, "Per seat, maybe.")
+    ask(client, "and for teams?")
+    db.get(Brainstorm, brainstorm_id).updated_at = datetime.utcnow() - timedelta(hours=4)
+    db.commit()
+
+    out = hook(client, "UserPromptSubmit", prompt="unrelated: how do I run the tests?")
+    assert f"Distill brainstorm #{brainstorm_id}" in out["hookSpecificOutput"]["additionalContext"]
+    prompts = [e["payload"].get("prompt") for e in client.get(f"/api/brainstorms/{brainstorm_id}/conversation").json()]
+    assert "unrelated: how do I run the tests?" not in prompts and "and for teams?" in prompts
+
+
+async def test_brainstorm_is_refused_on_an_open_task(client):
+    hook(client, "SessionStart", source="startup")
+    async with Client(mcp) as session:
+        await session.call_tool("start_task", {"agent_key": "sess", "title": "Work"})
+        refused = await session.call_tool("open_brainstorm", {"agent_key": "sess"})
+    assert refused.is_error and "You are on task #" in text(refused)
 
 
 def test_the_human_can_unlink_a_task_from_its_brainstorm(client, db):
@@ -229,28 +253,33 @@ async def test_the_agent_links_a_task_to_the_brainstorm_the_human_names(client):
     assert any(e["summary"] == f"claude linked the task to brainstorm #{pricing} 'Pricing'" for e in events)
 
 
-async def test_a_new_title_starts_a_new_brainstorm_instead_of_renaming(client):
+async def test_a_title_renames_and_another_brainstorm_starts_a_new_discussion(client):
     hook(client, "SessionStart", source="startup")
-    ask(client, "Lineo as a second brain: knowledge pages")
+    ask(client, "/brainstorm Lineo as a second brain")
     async with Client(mcp) as session:
         async def call(tool, **args):
             return text(await session.call_tool(tool, {"agent_key": "sess", **args}))
 
-        first = int((await call("note_ideas", title="Lineo as a second brain", notes=[{"text": "knowledge pages"}]))
-                    .split("BRAINSTORM #")[1].split()[0])
-        ask(client, "ok")  # a follow-up: same brainstorm
+        first = int((await call("open_brainstorm", topic="Lineo as a second brain")).split("Brainstorm #")[1].split()[0])
+        await call("note_ideas", title="Second brain", notes=[{"text": "knowledge pages"}])
+        renamed = await call("note_ideas", title="Lineo as a second brain")
+        assert f"BRAINSTORM #{first} Lineo as a second brain" in renamed
         reply(client, "Sure.")
-        ask(client, "now threads: how do you picture them as knowledge pages containers?")
+        ask(client, "now threads, a different thing")  # no topic guessing: still the same discussion
         reply(client, "A thread is a line of work.")
-        second = await call("note_ideas", title="Threads", notes=[{"text": "a line of work toward a goal"}])
-        second_id = int(second.split("BRAINSTORM #")[1].split()[0])
-        assert second_id != first and "Threads" in second
 
-    kept = client.get(f"/api/brainstorms/{first}").json()
-    assert kept["title"] == "Lineo as a second brain" and [n["text"] for n in kept["notes"]] == ["knowledge pages"]
+        ask(client, "/brainstorm")
+        opened = await call("open_brainstorm")
+        second = int(opened.split("Brainstorm #")[1].split()[0])
+        assert second != first and f"Distill brainstorm #{first}" in opened
+        reply(client, "Go on.")
+
+    kept = [e["payload"].get("prompt") or e["payload"].get("text")
+            for e in client.get(f"/api/brainstorms/{first}/conversation").json()]
+    assert kept == ["/brainstorm Lineo as a second brain", "Sure.", "now threads, a different thing", "A thread is a line of work."]
     moved = [e["payload"].get("prompt") or e["payload"].get("text")
-             for e in client.get(f"/api/brainstorms/{second_id}/conversation").json()]
-    assert moved == ["now threads: how do you picture them as knowledge pages containers?", "A thread is a line of work."]
+             for e in client.get(f"/api/brainstorms/{second}/conversation").json()]
+    assert moved == ["/brainstorm", "Go on."]
 
 
 def test_clean_up_empty_brainstorms(client, db):

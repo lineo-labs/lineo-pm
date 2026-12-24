@@ -78,10 +78,11 @@ def protocol(agent: Agent) -> str:
         "it, `join_task` (it also resumes where a previous session stopped, and reopens finished work you are "
         "extending); otherwise `start_task` with a clear "
         "title and your first activities (the first one is claimed for you). Questions, research and "
-        "discussions are filed automatically as a BRAINSTORM: when ideas, decisions, open questions or references "
-        "come up, keep them with `note_ideas` (and title it once the topic is clear); when Lineo asks you to distill "
-        "a discussion, do it with `note_ideas` (new notes, answered questions, a short summary); `list_brainstorms` / "
-        "`join_brainstorm` pick up an earlier discussion.\n"
+        "discussions are kept as a BRAINSTORM only when the human asks: `/brainstorm [topic]` (or \"keep this "
+        "discussion\") means call `open_brainstorm`; from then on keep ideas, decisions, open questions and references "
+        "with `note_ideas` (and title it once the topic is clear). Without it nothing is filed: if a discussion "
+        "produces ideas worth keeping, suggest `/brainstorm` to the human once. When Lineo asks you to distill a "
+        "discussion, do it with `note_ideas` (new notes, answered questions, a short summary).\n"
         "2. A task is an ordered list of ACTIVITIES. Before starting one call `claim_activity`; finish it with "
         "`complete_activity` and a short result. Add activities you discover with `add_activities`. "
         "When the whole task is done, `finish_task` with a summary (it completes your in-progress activity; "
@@ -165,15 +166,11 @@ def _handle(client: str, event: str, payload: dict, db: Session) -> dict:
         prompt = str(payload.get("prompt") or "").strip()
         hint = None
         if prompt:
-            # outside an open task the request opens (or continues) the session's brainstorm
-            previous = brainstorm_service.current(db, agent) or brainstorm_service.recent_of_session(db, agent)
-            home = brainstorm_service.conversation_home(db, agent, new_request=True, request=prompt)
-            # a discussion that just started may be one the human had before, in another session;
-            # the one it leaves behind should be distilled
-            hint = "\n\n".join(filter(None, [
-                brainstorm_service.suggestion(db, home, prompt) if home and brainstorm_service.is_new(db, home) else None,
-                brainstorm_service.topic_change_hint(db, previous, home),
-            ])) or None
+            # outside an open task the request continues the brainstorm the human opened, if any;
+            # one it leaves (idle for hours) should be distilled
+            previous = brainstorm_service.current(db, agent)
+            home = brainstorm_service.conversation_home(db, agent, new_request=True)
+            hint = brainstorm_service.left_behind_hint(db, previous, home)
             plan_service.log_event(db, "prompt", f"request to {agent.name}: {prompt.splitlines()[0][:140]}", agent,
                                    activity_id=None if home else agent.current_activity_id,
                                    payload={"prompt": prompt[:4000]}, brainstorm_id=home.id if home else None)

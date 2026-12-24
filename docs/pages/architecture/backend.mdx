@@ -53,7 +53,7 @@ Every rule lives in a service, shared by REST, MCP and hooks. Domain errors are 
 - similarity: `rank_similar` — keywords weighted by rarity, title/head full weight, body half — used by tasks, brainstorms, threads and pages;
 - rendering of the text agents read: `render_task`, `render_board`, `render_agent_status`, `render_conversation`.
 
-**`brainstorm_service`** — `conversation_home` decides where a request outside tasks goes (the session's brainstorm if it `continues` it, a new one otherwise); `note_for_agent` keeps and distills notes (incremental cursor); `stop_nudge`, `topic_change_hint` and `task_hint` ask the agent to distill; `similar`/`suggestion` point a new session to an earlier discussion; `cleanup` removes the empty ones.
+**`brainstorm_service`** — `open_for_agent` files the conversation under a brainstorm when the human types `/brainstorm`, with `candidates` (earlier discussions the agent may `join` instead); `conversation_home` decides where a request outside tasks goes (the opened brainstorm until it idles, back to it after a task that came out of it, nowhere otherwise); `note_for_agent` keeps and distills notes (incremental cursor); `stop_nudge`, `left_behind_hint` and `task_hint` ask the agent to distill; `cleanup` removes the empty ones.
 
 **`thread_service`** — the line (`add_task`, `plan`, `reorder`, `set_thread`), notes, brainstorm links, `from_brainstorm`; `context_for(task)` is what an agent on a thread's task gets; `finish_reminder` asks it to update the summary.
 

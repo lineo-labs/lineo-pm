@@ -73,8 +73,11 @@ def _claude_section(base: str, token: bool) -> str:
 1. Hook script:
 
    ```bash
-   mkdir -p .claude && curl -fsS {base}/setup/claude/lineo-hook.mjs -o .claude/lineo-hook.mjs
+   mkdir -p .claude/commands && curl -fsS {base}/setup/claude/lineo-hook.mjs -o .claude/lineo-hook.mjs
+   curl -fsS {base}/setup/commands/brainstorm.md -o .claude/commands/brainstorm.md
    ```
+
+   The second file is the `/brainstorm [topic]` command: the human types it to keep a conversation.
 
 2. MCP server — merge into `.mcp.json`:
 
@@ -94,7 +97,7 @@ def _claude_section(base: str, token: bool) -> str:
 
 4. Restart: the human must **restart the Claude Code session** and approve the `lineo` MCP server and
    the hooks when asked. The same hooks can go in `~/.claude/settings.json` (with the script in
-   `~/.claude/`) to connect every repository at once.{_token_note(token)}
+   `~/.claude/`, the command in `~/.claude/commands/`) to connect every repository at once.{_token_note(token)}
 """
 
 
@@ -104,8 +107,11 @@ def _opencode_section(base: str, token: bool) -> str:
 1. Plugin:
 
    ```bash
-   mkdir -p .opencode/plugin && curl -fsS {base}/setup/opencode/lineo.js -o .opencode/plugin/lineo.js
+   mkdir -p .opencode/plugin .opencode/command && curl -fsS {base}/setup/opencode/lineo.js -o .opencode/plugin/lineo.js
+   curl -fsS {base}/setup/commands/brainstorm.md -o .opencode/command/brainstorm.md
    ```
+
+   The second file is the `/brainstorm [topic]` command: the human types it to keep a conversation.
 
 2. MCP server — merge into `opencode.json`:
 
@@ -212,8 +218,14 @@ def opencode_plugin():
     return _integration_file("opencode", "lineo.js")
 
 
-def _integration_file(*parts: str) -> PlainTextResponse:
+@router.get("/setup/commands/brainstorm.md", response_class=PlainTextResponse)
+def brainstorm_command():
+    """The `/brainstorm` command (same file for Claude Code and opencode)."""
+    return _integration_file("claude-code", "commands", "brainstorm.md", media_type="text/markdown; charset=utf-8")
+
+
+def _integration_file(*parts: str, media_type: str = "text/javascript; charset=utf-8") -> PlainTextResponse:
     path: Path = INTEGRATIONS_DIR.joinpath(*parts)
     if not path.is_file():
         raise HTTPException(status_code=404, detail=f"{'/'.join(parts)} not found on the server")
-    return PlainTextResponse(path.read_text(), media_type="text/javascript; charset=utf-8")
+    return PlainTextResponse(path.read_text(), media_type=media_type)

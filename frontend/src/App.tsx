@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { AppShell } from "./components/AppShell";
 import { Board } from "./components/Board/Board";
@@ -17,7 +17,7 @@ import { Modal } from "./components/ui/Modal";
 import { ToastProvider } from "./components/ui/Toast";
 import { useBoardLive } from "./lib/useLive";
 
-type Route =
+export type Route =
   | { name: "board" }
   | { name: "digest" }
   | { name: "task"; id: number }
@@ -28,20 +28,61 @@ type Route =
   | { name: "knowledge" }
   | { name: "page"; id: number };
 
-const parseHash = (): Route => {
-  const hash = window.location.hash;
-  if (hash.startsWith("#/digest")) return { name: "digest" };
-  if (hash.startsWith("#/brainstorms")) return { name: "brainstorms" };
-  if (hash.startsWith("#/threads")) return { name: "threads" };
-  if (hash.startsWith("#/knowledge")) return { name: "knowledge" };
-  const page = hash.match(/^#\/page\/(\d+)/);
+/** Where the app is: a view inside a scope (one workspace, or all of them when undefined). */
+interface Location {
+  workspace?: string;
+  route: Route;
+}
+
+const parseRoute = (path: string): Route => {
+  if (path.startsWith("digest")) return { name: "digest" };
+  if (path.startsWith("brainstorms")) return { name: "brainstorms" };
+  if (path.startsWith("threads")) return { name: "threads" };
+  if (path.startsWith("knowledge")) return { name: "knowledge" };
+  const page = path.match(/^page\/(\d+)/);
   if (page) return { name: "page", id: Number(page[1]) };
-  const thread = hash.match(/^#\/thread\/(\d+)/);
+  const thread = path.match(/^thread\/(\d+)/);
   if (thread) return { name: "thread", id: Number(thread[1]) };
-  const brainstorm = hash.match(/^#\/brainstorm\/(\d+)/);
+  const brainstorm = path.match(/^brainstorm\/(\d+)/);
   if (brainstorm) return { name: "brainstorm", id: Number(brainstorm[1]) };
-  const match = hash.match(/^#\/task\/(\d+)/);
+  const match = path.match(/^task\/(\d+)/);
   return match ? { name: "task", id: Number(match[1]) } : { name: "board" };
+};
+
+// #/w/<workspace>/<view> inside a workspace, #/<view> across all of them.
+const parseHash = (): Location => {
+  const path = window.location.hash.replace(/^#\/?/, "");
+  const scoped = path.match(/^w\/([^/]+)\/?(.*)$/);
+  if (!scoped) return { route: parseRoute(path) };
+  let workspace: string;
+  try {
+    workspace = decodeURIComponent(scoped[1]);
+  } catch {
+    workspace = scoped[1];
+  }
+  return { workspace, route: parseRoute(scoped[2]) };
+};
+
+const routePath = (route: Route): string =>
+  route.name === "board" ? "" : "id" in route ? `${route.name}/${route.id}` : route.name;
+
+const buildHash = ({ workspace, route }: Location) =>
+  `#/${workspace ? `w/${encodeURIComponent(workspace)}/` : ""}${routePath(route)}`;
+
+/** The list a detail view belongs to: where to land when its item may not be in the new scope. */
+const listOf = (route: Route): Route => {
+  switch (route.name) {
+    case "task":
+      return { name: "board" };
+    case "thread":
+      return { name: "threads" };
+    case "brainstorm":
+      return { name: "brainstorms" };
+    case "page":
+      return { name: "knowledge" };
+    default:
+      return route;
+  }
 };
 
 const useNow = (intervalMs: number) => {
@@ -58,59 +99,60 @@ const WS_KEY = "lineo.workspace";
 export const App = () => {
   const board = useBoardLive();
   const now = useNow(5000);
-  const [route, setRoute] = useState<Route>(parseHash);
-  const [connectOpen, setConnectOpen] = useState(false);
-  const [workspace, setWorkspaceState] = useState<string | undefined>(() => {
-    try {
-      return window.localStorage.getItem(WS_KEY) || undefined;
-    } catch {
-      return undefined;
+  const [location, setLocation] = useState<Location>(() => {
+    const parsed = parseHash();
+    // A bare URL reopens the last workspace used; any explicit URL wins.
+    if (!parsed.workspace && parsed.route.name === "board" && !window.location.hash.replace(/^#\/?/, "")) {
+      try {
+        const last = window.localStorage.getItem(WS_KEY);
+        if (last) {
+          const restored = { workspace: last, route: parsed.route };
+          window.history.replaceState(null, "", buildHash(restored));
+          return restored;
+        }
+      } catch {
+        /* storage unavailable */
+      }
     }
+    return parsed;
   });
+  const { workspace, route } = location;
+  const [connectOpen, setConnectOpen] = useState(false);
 
   useEffect(() => {
-    const onHash = () => setRoute(parseHash());
+    const onHash = () => setLocation(parseHash());
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  const setWorkspace = useCallback((ws?: string) => {
-    setWorkspaceState(ws);
+  useEffect(() => {
     try {
-      if (ws) window.localStorage.setItem(WS_KEY, ws);
+      if (workspace) window.localStorage.setItem(WS_KEY, workspace);
       else window.localStorage.removeItem(WS_KEY);
     } catch {
       /* storage unavailable */
     }
-  }, []);
+  }, [workspace]);
 
-  const openTask = (id: number) => {
-    window.location.hash = `#/task/${id}`;
+  // Read the scope from the URL at call time, so handlers never act on a stale one.
+  const go = (route: Route, ws: string | undefined = parseHash().workspace) => {
+    const hash = buildHash({ workspace: ws, route });
+    if (window.location.hash !== hash) window.location.hash = hash;
   };
-  const openBoard = () => {
-    if (window.location.hash) window.location.hash = "#/";
-  };
-  const openDigest = () => {
-    window.location.hash = "#/digest";
-  };
-  const openBrainstorms = () => {
-    window.location.hash = "#/brainstorms";
-  };
-  const openBrainstorm = (id: number) => {
-    window.location.hash = `#/brainstorm/${id}`;
-  };
-  const openThreads = () => {
-    window.location.hash = "#/threads";
-  };
-  const openThread = (id: number) => {
-    window.location.hash = `#/thread/${id}`;
-  };
-  const openKnowledge = () => {
-    window.location.hash = "#/knowledge";
-  };
-  const openPage = (id: number) => {
-    window.location.hash = `#/page/${id}`;
-  };
+
+  // Changing scope keeps the current view; a detail view falls back to its list.
+  const setWorkspace = (ws?: string) => go(listOf(parseHash().route), ws);
+
+  const openTask = (id: number) => go({ name: "task", id });
+  const openBoard = () => go({ name: "board" });
+  const openWorkspaceBoard = (ws: string) => go({ name: "board" }, ws);
+  const openDigest = () => go({ name: "digest" });
+  const openBrainstorms = () => go({ name: "brainstorms" });
+  const openBrainstorm = (id: number) => go({ name: "brainstorm", id });
+  const openThreads = () => go({ name: "threads" });
+  const openThread = (id: number) => go({ name: "thread", id });
+  const openKnowledge = () => go({ name: "knowledge" });
+  const openPage = (id: number) => go({ name: "page", id });
 
   const waiting = board.tasks.reduce((n, t) => n + t.waitingApproval, 0);
   useEffect(() => {
@@ -136,6 +178,7 @@ export const App = () => {
       taskId={route.id}
       now={now}
       onBack={openBoard}
+      onOpenWorkspace={openWorkspaceBoard}
       onDeleted={openBoard}
       onOpenTask={openTask}
       onOpenBrainstorm={openBrainstorm}

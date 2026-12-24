@@ -52,9 +52,10 @@ GID_H="$(id -g)"
 USER_H="$(id -un)"
 
 # ── Dockerfile inline: un file solo da tenere in giro ────────────────────────
+# Gli argomenti in più vanno a `docker build` (li usa --update).
 build_image() {
   echo "▸ costruisco $IMAGE …"
-  docker build -t "$IMAGE" -f - "$PROJECT_DIR" <<'DOCKERFILE'
+  docker build "$@" -t "$IMAGE" -f - "$PROJECT_DIR" <<'DOCKERFILE'
 FROM node:22-bookworm-slim
 
 # git e ripgrep servono a Claude (cronologia e ricerca); python3-pil agli
@@ -65,7 +66,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       wl-clipboard xclip \
  && rm -rf /var/lib/apt/lists/*
 
-RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
+# CLAUDE_BUST cambia a ogni --update: senza, docker riuserebbe lo strato in
+# cache e `npm install` non verrebbe rieseguito, lasciando la versione vecchia.
+ARG CLAUDE_BUST=0
+RUN echo "bust=$CLAUDE_BUST" >/dev/null \
+ && npm install -g @anthropic-ai/claude-code@latest && npm cache clean --force
 
 # La HOME è aperta in scrittura perché il container gira con l'UID di chi lo
 # lancia, che non esiste dentro l'immagine: senza questo, npm e git non
@@ -87,7 +92,8 @@ case "${1:-}" in
     exit 0 ;;
   --build)  build_image; exit 0 ;;
   --update)
-    build_image
+    # --pull riprende anche node:22 aggiornata; il bust rifà npm install.
+    build_image --pull --build-arg CLAUDE_BUST="$(date +%s)"
     echo "▸ Claude Code aggiornato nell'immagine."
     exit 0 ;;
 esac

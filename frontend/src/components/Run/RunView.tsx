@@ -38,6 +38,7 @@ interface TaskViewProps {
   taskId: number;
   now: number;
   onBack: () => void;
+  onOpenWorkspace: (workspace: string) => void;
   onDeleted: () => void;
   onOpenTask: (id: number) => void;
   onOpenBrainstorm: (id: number) => void;
@@ -54,7 +55,7 @@ const ACTION_TOAST: Record<TaskAction, string> = {
   reopen: "Reopened",
 };
 
-export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask, onOpenBrainstorm, onOpenThread, onOpenPage }: TaskViewProps) => {
+export const TaskView = ({ taskId, now, onBack, onOpenWorkspace, onDeleted, onOpenTask, onOpenBrainstorm, onOpenThread, onOpenPage }: TaskViewProps) => {
   const live = useTaskLive(taskId);
   const toast = useToast();
   const [selectedAgentId, setSelectedAgentId] = useState<number | undefined>();
@@ -149,7 +150,13 @@ export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask, onOpenBra
             {task.workspace && (
               <>
                 <Icon name="chevronRight" size={13} className="text-fg-faint" />
-                <span className="text-fg-subtle">{task.workspace}</span>
+                <button
+                  type="button"
+                  onClick={() => onOpenWorkspace(task.workspace!)}
+                  className="text-fg-subtle transition-colors hover:text-fg"
+                >
+                  {task.workspace}
+                </button>
               </>
             )}
           </nav>

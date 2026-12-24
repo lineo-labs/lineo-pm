@@ -39,7 +39,7 @@ The human can edit activities, pause or stop the task, or message you at any tim
 answer contains a [LINEO] notice, follow it. Activities marked CHECKPOINT need the human's
 approval; when held, call wait_for_human and do nothing else until it says you can continue.
 Pass your agent_key to every tool; if you don't have one, call register_agent first.
-Lineo is also your memory: log_progress while you work, my_status to recall where you are,\nget_conversation to read the requests and replies behind any task. Conversation outside tasks\n(research, ideas) is a BRAINSTORM: note_ideas keeps what comes out of it, list_brainstorms finds it again.\nA THREAD is a line of work over several tasks toward a goal: when your task is on one you get its goal,\nsummary and other tasks; when you finish, bring its summary up to date (update_thread).\nKNOWLEDGE PAGES hold what the project knows by topic: you get the related ones when you start a task;\nwhen you finish one, update the pages it changed (update_page)."""
+Lineo is also your memory: log_progress while you work, my_status to recall where you are,\nget_conversation to read the requests and replies behind any task. Conversation outside tasks\n(research, ideas) is kept as a BRAINSTORM when the human asks (/brainstorm → open_brainstorm):\nnote_ideas keeps what comes out of it, list_brainstorms finds it again.\nA THREAD is a line of work over several tasks toward a goal: when your task is on one you get its goal,\nsummary and other tasks; when you finish, bring its summary up to date (update_thread).\nKNOWLEDGE PAGES hold what the project knows by topic: you get the related ones when you start a task;\nwhen you finish one, update the pages it changed (update_page)."""
 
 mcp = MCPServer("lineo", instructions=INSTRUCTIONS)
 
@@ -474,15 +474,29 @@ def note_ideas(agent_key: str, notes: list[NewNote] | None = None, title: str | 
     `notes` adds ideas, decisions, open questions, references (links, papers, files); `resolve` closes
     questions that got their answer (note ids), `supersede` marks ideas overtaken by a decision; `summary`
     says where the discussion is (2-4 lines). Notes are valid at once. Your session's current brainstorm
-    by default, or `brainstorm_id` (e.g. when Lineo asks you to distill one). `title` names it once the
-    topic is clear; a different title than the current one means a new topic and starts a new brainstorm
-    (with the latest request). The conversation itself is filed automatically."""
+    by default (started, with the latest request, if there is none), or `brainstorm_id` (e.g. when Lineo
+    asks you to distill one). `title` names it once the topic is clear. The conversation is filed with it."""
 
     def op(db: Session) -> str:
         agent = plan_service.require_agent(db, agent_key)
         brainstorm = brainstorm_service.note_for_agent(db, agent, [n.model_dump() for n in notes or []], title,
                                                        summary, resolve, supersede, brainstorm_id)
         return _with_notice(db, agent, "Noted.\n" + brainstorm_service.render(db, brainstorm))
+
+    return _run(op)
+
+
+@lineo_tool
+def open_brainstorm(agent_key: str, topic: str | None = None) -> str:
+    """The human asked to keep this conversation (`/brainstorm [topic]`): it is filed under a new
+    brainstorm from their request on, until another one opens, you start work on a task, or it idles.
+    With a `topic` you also get earlier discussions: if one of them is the same topic, join_brainstorm
+    it (the conversation moves there). Then title it and keep notes with note_ideas."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        brainstorm, found, left = brainstorm_service.open_for_agent(db, agent, topic)
+        return _with_notice(db, agent, brainstorm_service.render_opened(db, brainstorm, found, left))
 
     return _run(op)
 
@@ -743,7 +757,8 @@ def link_brainstorm(agent_key: str, brainstorm_id: int | None, task_id: int | No
 @lineo_tool
 def join_brainstorm(agent_key: str, brainstorm_id: int) -> str:
     """Resume an earlier brainstorm ("let's pick up the discussion on X"): you get its notes, and the
-    conversation from now on (outside tasks) is added to it."""
+    conversation from the latest request on (outside tasks) is added to it. A brainstorm you just opened
+    with open_brainstorm moves into it."""
 
     def op(db: Session) -> str:
         agent = plan_service.require_agent(db, agent_key)
