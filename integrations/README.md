@@ -15,7 +15,7 @@ Tell any agent the same message: *"Connect this repository to Lineo: read http:/
 
 ## Claude Code
 
-`claude-code/` is a Claude Code plugin: `hooks/hooks.json`, `scripts/lineo-hook.mjs` (needs only Node, which Claude Code already has), `.mcp.json` and the `/brainstorm [topic]` command (`commands/brainstorm.md`), which keeps the conversation as a brainstorm.
+`claude-code/` is a Claude Code plugin: `hooks/hooks.json`, `scripts/lineo-hook.mjs` (needs only Node, which Claude Code already has), `.mcp.json` and two commands: `/brainstorm [topic]` keeps the conversation as a brainstorm, `/lineo-init` sets up the memory of a repository with the human. Clients without commands can be told to read `/setup/commands/lineo-init.md`.
 
 The hook script forwards each event, adds the workspace (git root of the session) and, on `PostToolUse` / `Stop` / `SubagentStop`, the new reasoning and text blocks of the session transcript (read incrementally; a subagent's transcript is read when it stops). Depending on the model, reasoning in the transcript may be summarized or not readable.
 

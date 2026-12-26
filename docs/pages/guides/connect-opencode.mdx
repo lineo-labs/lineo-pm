@@ -26,7 +26,8 @@ Or manually:
      }
    }
    ```
-3. Start opencode (with `LINEO_URL` / `LINEO_TOKEN` exported if needed).
+3. Copy the commands: `mkdir -p .opencode/command && for c in brainstorm lineo-init; do curl -fsS http://localhost:8000/setup/commands/$c.md -o .opencode/command/$c.md; done`
+4. Start opencode (with `LINEO_URL` / `LINEO_TOKEN` exported if needed).
 
 The plugin mirrors the Claude Code hooks:
 

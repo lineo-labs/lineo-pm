@@ -41,4 +41,5 @@ title: Hooks & Setup
 | `GET` | `/setup` | Markdown instructions any agent follows to connect its repository: it identifies itself and follows its section (`?client=claude\|opencode\|other` narrows the page) |
 | `GET` | `/setup/claude/lineo-hook.mjs` | The Claude Code hook script |
 | `GET` | `/setup/opencode/lineo.js` | The opencode plugin |
+| `GET` | `/setup/commands/{name}.md` | A command the human can type: `brainstorm` or `lineo-init` |
 | `GET` | `/health` | `{"status": "ok"}` |

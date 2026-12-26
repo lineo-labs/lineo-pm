@@ -7,6 +7,7 @@ hooks. Served outside /api so the URL stays short.
 """
 
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
@@ -74,10 +75,11 @@ def _claude_section(base: str, token: bool) -> str:
 
    ```bash
    mkdir -p .claude/commands && curl -fsS {base}/setup/claude/lineo-hook.mjs -o .claude/lineo-hook.mjs
-   curl -fsS {base}/setup/commands/brainstorm.md -o .claude/commands/brainstorm.md
+   for c in brainstorm lineo-init; do curl -fsS {base}/setup/commands/$c.md -o .claude/commands/$c.md; done
    ```
 
-   The second file is the `/brainstorm [topic]` command: the human types it to keep a conversation.
+   The other files are two commands for the human: `/brainstorm [topic]` keeps a conversation,
+   `/lineo-init` sets up the project's memory.
 
 2. MCP server — merge into `.mcp.json`:
 
@@ -97,7 +99,7 @@ def _claude_section(base: str, token: bool) -> str:
 
 4. Restart: the human must **restart the Claude Code session** and approve the `lineo` MCP server and
    the hooks when asked. The same hooks can go in `~/.claude/settings.json` (with the script in
-   `~/.claude/`, the command in `~/.claude/commands/`) to connect every repository at once.{_token_note(token)}
+   `~/.claude/`, the commands in `~/.claude/commands/`) to connect every repository at once.{_token_note(token)}
 """
 
 
@@ -108,10 +110,11 @@ def _opencode_section(base: str, token: bool) -> str:
 
    ```bash
    mkdir -p .opencode/plugin .opencode/command && curl -fsS {base}/setup/opencode/lineo.js -o .opencode/plugin/lineo.js
-   curl -fsS {base}/setup/commands/brainstorm.md -o .opencode/command/brainstorm.md
+   for c in brainstorm lineo-init; do curl -fsS {base}/setup/commands/$c.md -o .opencode/command/$c.md; done
    ```
 
-   The second file is the `/brainstorm [topic]` command: the human types it to keep a conversation.
+   The other files are two commands for the human: `/brainstorm [topic]` keeps a conversation,
+   `/lineo-init` sets up the project's memory.
 
 2. MCP server — merge into `opencode.json`:
 
@@ -145,6 +148,9 @@ def _generic_section(base: str, token: bool) -> str:
    `workspace`) and pass the returned `agent_key` to every Lineo tool.
 
 4. Restart: the human must restart the agent for the MCP server to load.
+
+5. Your client has no `/lineo-init` command. To set up the project's memory after the restart, the human
+   can tell you: "read {base}/setup/commands/lineo-init.md and follow it".
 """
 
 
@@ -163,6 +169,8 @@ def _footer(base: str) -> str:
 1. Verify that Lineo answers: `curl -fsS {base}/health` must print `{{"status":"ok"}}`.
 2. Tell the human, in one short message, which agent you identified yourself as, which files you
    changed, and that they must restart the session (and approve the `lineo` MCP server / hooks if asked).
+   Add that Lineo's memory of this project may still be empty: after the restart `/lineo-init` prepares it
+   with them (a few questions, and nothing is saved before they approve it).
 """
 
 
@@ -218,10 +226,10 @@ def opencode_plugin():
     return _integration_file("opencode", "lineo.js")
 
 
-@router.get("/setup/commands/brainstorm.md", response_class=PlainTextResponse)
-def brainstorm_command():
-    """The `/brainstorm` command (same file for Claude Code and opencode)."""
-    return _integration_file("claude-code", "commands", "brainstorm.md", media_type="text/markdown; charset=utf-8")
+@router.get("/setup/commands/{name}.md", response_class=PlainTextResponse)
+def command(name: Literal["brainstorm", "lineo-init"]):
+    """A command the human can type (same file for Claude Code and opencode)."""
+    return _integration_file("claude-code", "commands", f"{name}.md", media_type="text/markdown; charset=utf-8")
 
 
 def _integration_file(*parts: str, media_type: str = "text/javascript; charset=utf-8") -> PlainTextResponse:

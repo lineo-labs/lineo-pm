@@ -4,7 +4,7 @@ import pytest
 from mcp import Client
 
 from src.mcp_server import mcp
-from src.services import map_service, plan_service, usage_service
+from src.services import knowledge_service, map_service, plan_service, usage_service
 from tests.helpers import context_of, hook, text
 
 pytestmark = pytest.mark.anyio
@@ -81,6 +81,21 @@ def test_workspaces_do_not_mix_and_an_empty_one_says_so(client, plan, db):
     assert "demo" in client.get("/api/map?workspace=repo").text
     other = client.get("/api/map?workspace=other").text
     assert "demo" not in other and "Nothing recorded yet" in other
+
+
+def test_an_empty_memory_suggests_lineo_init_until_something_is_there(db):
+    def suggested(workspace):
+        return "/lineo-init" in map_service.render_map(db, workspace)
+
+    assert suggested("new") and "Nothing recorded yet" in map_service.render_map(db, "new")
+    plan_service.create_task(db, "Some work", workspace="new")
+    assert suggested("new")  # tasks alone don't say what the project is
+    map_service.describe(db, "new", "A shop.")
+    assert not suggested("new")
+
+    agent = plan_service.upsert_agent(db, "me", "claude", workspace="pages")
+    knowledge_service.update_page(db, agent, title="Schema", what="the tables")
+    assert "p1 Schema" in map_service.render_map(db, "pages") and not suggested("pages")
 
 
 def test_the_start_message_is_short(client, plan):

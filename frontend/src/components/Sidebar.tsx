@@ -5,6 +5,8 @@ import { isLive } from "../lib/format";
 import { Icon } from "./ui/Icon";
 import { Menu, MenuItem } from "./ui/Menu";
 
+const DOCS_URL = "https://lineo-labs.github.io/lineo-pm/";
+
 interface SidebarProps {
   tasks: TaskCard[];
   agents: Agent[];
@@ -153,6 +155,19 @@ export const Sidebar = ({
       )}
 
       <div className="flex-1" />
+
+      <div className="px-2 pb-2">
+        <a
+          href={DOCS_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-fg-muted transition-colors hover:bg-line/[0.04] hover:text-fg"
+        >
+          <Icon name="note" size={15} className="text-fg-subtle" />
+          <span className="min-w-0 flex-1 truncate">Documentation</span>
+          <Icon name="external" size={13} className="text-fg-subtle" />
+        </a>
+      </div>
 
       <footer className="border-t border-line/[0.06] p-3">
         <button type="button" className="btn-secondary w-full" onClick={onConnect}>

@@ -75,6 +75,7 @@ You don't take notes, tag anything or keep a status file.
 | **By itself** | Your requests, the agents' replies, tool calls, time and tokens, filed under the task and step they belong to | Hooks (Claude Code) or plugin (opencode) |
 | **By the agent, as it goes** | Tasks, steps, results, progress notes | MCP tools |
 | **By the agent, when Lineo asks** | At the end of a task: where the line of work stands, what's missing, and the **knowledge pages** the task may have made out of date | `finish_task` points at the pages to update |
+| **When you connect a repository** | What the project is, a few knowledge pages, the work in progress, approved by you | `/lineo-init` |
 | **When you say so** | A discussion worth keeping, distilled into ideas, decisions and open questions | `/brainstorm` |
 
 ## Why choose Lineo as your project memory
@@ -120,7 +121,7 @@ Open the board at **[http://localhost:5173](http://localhost:5173)**. Then, in t
 
 > Connect this repository to Lineo: read http://localhost:8000/setup and follow the instructions.
 
-The agent works out which client it is, installs the right integration (MCP server, plus hooks or plugin where supported) and asks you to restart the session. The **Connect agents** button in the UI gives you the message ready to copy.
+The agent works out which client it is, installs the right integration (MCP server, plus hooks or plugin where supported) and asks you to restart the session. After the restart, type `/lineo-init`: the agent reads the basics, asks what the code doesn't say, and saves the first pages once you approve them. The **Connect agents** button in the UI gives you the message ready to copy.
 
 | Service | URL |
 |---|---|

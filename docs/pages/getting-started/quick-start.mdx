@@ -4,7 +4,7 @@ title: Quick Start
 
 # Quick Start
 
-This walkthrough connects an agent (Claude Code in the examples) to Lineo lets you steer a real run, and shows a new session picking up the work. It takes about five minutes once [Lineo is running](/getting-started/installation).
+This walkthrough connects an agent (Claude Code in the examples) to Lineo, sets up its memory, lets you steer a real run, and shows a new session picking up the work. It takes about ten minutes once [Lineo is running](/getting-started/installation).
 
 ## 1. Connect the agent
 
@@ -18,9 +18,21 @@ It's the same message for every agent: the agent recognizes which client it is a
 
 > The **Connect agents** button in the UI gives you the message, ready to copy.
 
-## 2. Give it work
+## 2. Set up the memory
 
-After the restart the agent receives the [project map](/concepts/memory#the-project-map) of its repository at every new session. Ask it for anything, for example:
+Lineo is connected, but it knows nothing about your project yet. After the restart, type:
+
+```
+/lineo-init
+```
+
+The agent reads the basics (README, `CLAUDE.md`, configuration, recent commits) and asks you three things the code doesn't say: what you are working on, which choices shouldn't be reopened, where people usually trip. Then it shows a draft: what the project is, two to five [knowledge pages](/concepts/knowledge), a [thread](/concepts/threads) for each line of work you named. **Nothing is saved until you approve it.**
+
+You can skip this step: the memory also fills up while agents work. It just makes the first sessions useful sooner.
+
+## 3. Give it work
+
+The agent receives the [project map](/concepts/memory#the-project-map) of its repository at every new session. Ask it for anything, for example:
 
 ```
 Add input validation to the signup form, with tests.
@@ -28,7 +40,7 @@ Add input validation to the signup form, with tests.
 
 It creates a task (`start_task`) with its first activities. Open [http://localhost:5173](http://localhost:5173): the task is on the board, under **In progress**, in the workspace of your repository.
 
-## 3. Watch
+## 4. Watch
 
 Open the task:
 
@@ -37,7 +49,7 @@ Open the task:
 - **Activity** feed — tool calls, notes, status changes and messages, live.
 - **Timeline** — one lane per agent, one bar per activity.
 
-## 4. Steer
+## 5. Steer
 
 Try these while the agent works:
 
@@ -46,11 +58,11 @@ Try these while the agent works:
 3. **Pause** the task — the agent's tools are blocked until you **resume**.
 4. **Stop** the task — the agent stops, summarizes and is free for new work.
 
-## 5. Write a task yourself
+## 6. Write a task yourself
 
 On the board press **New task** (`C`), describe the work and optionally list activities. Any agent connected to the same workspace sees it at session start and can pick it up with `join_task`.
 
-## 6. Pick it up tomorrow
+## 7. Pick it up tomorrow
 
 This is what the rest is for. Close the session while the task is still open. Later, from a new chat, just describe the same work ("let's finish the signup validation") or say *"resume task #12"*: the agent finds the task in its map, joins it, takes over what was left in progress and receives where the work stopped, with the notes and your last requests. You don't explain anything again.
 

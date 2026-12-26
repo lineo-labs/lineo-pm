@@ -179,3 +179,30 @@ def test_setup_instructions_for_agents(client):
     assert "LineoPlugin" in client.get("/setup/opencode/lineo.js").text
     assert "register_agent" in client.get("/setup?client=other").text
     assert client.get("/setup?client=nope").status_code == 422
+
+
+def test_setup_installs_the_commands(client):
+    for path in (".claude/commands", ".opencode/command"):
+        assert f"for c in brainstorm lineo-init; do curl -fsS http://testserver/setup/commands/$c.md -o {path}/$c.md" \
+            in client.get("/setup").text
+    # a client without commands is told to read the file
+    assert "http://testserver/setup/commands/lineo-init.md" in client.get("/setup?client=other").text
+    for name in ("brainstorm", "lineo-init"):
+        command = client.get(f"/setup/commands/{name}.md")
+        assert command.status_code == 200 and command.text.startswith("---\ndescription: ")
+        assert "markdown" in command.headers["content-type"]
+    assert client.get("/setup/commands/other.md").status_code == 422
+
+
+def test_the_init_command_names_real_tools(client):
+    """Its text is the whole feature: a renamed tool would break it silently."""
+    import re
+
+    from src.mcp_server import server
+
+    body = client.get("/setup/commands/lineo-init.md").text
+    save = body.split("## 3.")[1]
+    tools = set(re.findall(r"`([a-z]+_[a-z]+)`", save))
+    assert tools == {"start_task", "describe_project", "update_page", "start_thread", "update_thread",
+                     "complete_activity", "finish_task"}
+    assert all(hasattr(server, tool) for tool in tools)

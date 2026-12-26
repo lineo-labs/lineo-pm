@@ -198,16 +198,20 @@ def render_map(db: Session, workspace: str | None, budget: int = MAP_BUDGET) -> 
     Sections take one line each in turn, most useful first, until the next line would not fit: a long
     list of open tasks can't push the decisions and the knowledge out.
     """
+    pages = _pages(db, workspace)
     what = about(db, workspace)
     if what is None:
         what = "(not described yet: once you know what it is, call describe_project)"
+        if not pages.lines:
+            what += ("\nThe project's memory is empty: tell the human once, in one line, that `/lineo-init` "
+                     "sets it up with them.")
     result = _Map(f"PROJECT MAP{' — ' + workspace if workspace else ''}: {what}\n"
                   "~n = tokens to open it with open_item(ref)")
     result.sections = [_open_tasks(db, workspace), _threads(db, workspace), _finished(db, workspace),
-                       _decisions(db, workspace), _pages(db, workspace), _discussions(db, workspace)]
+                       _decisions(db, workspace), pages, _discussions(db, workspace)]
     growing = [s for s in result.sections if s.lines]
     if not growing:
-        return result.head.split("\n")[0] + "\nNothing recorded yet: this is the first work here."
+        return result.head.rsplit("\n", 1)[0] + "\nNothing recorded yet: this is the first work here."
     while growing:
         for section in list(growing):
             section.shown += 1
