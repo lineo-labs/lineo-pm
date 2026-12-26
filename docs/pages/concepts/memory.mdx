@@ -44,6 +44,10 @@ On a new repository the map is empty: [`/lineo-init`](/getting-started/quick-sta
 
 **Memory → What agents see** shows the map of a workspace: click an entry to open it, edit the description, or switch to the exact text agents read.
 
+<Shot name="agents-see" alt="What agents see: the description of the project and the map a new session starts with, with open tasks, lines of work and last finished tasks, 388 of 500 tokens.">
+  The map a new session starts with, and what it costs.
+</Shot>
+
 ## Where am I?
 
 `my_status` returns, for the calling agent: its task, the activity it is on with its notes, holds (pause, stop), the activities it completed and its to-do list. After a **context compaction** (or a resumed session) the `SessionStart` hook injects the same status automatically, so the agent picks up where it left off.

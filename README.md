@@ -28,7 +28,7 @@ It fills up while your agents work, so any new session knows what was done, what
 
 <br/>
 
-<img src="docs/demo/demo.gif" width="860" alt="A first chat retries declined cards and mentions what comes next. Lineo keeps the decision with its why. A new chat, asked what's next, answers: pay on delivery, ahead of PayPal, because a third of the customers don't have a card." />
+<img src="docs/public/demo.gif" width="860" alt="A first chat retries declined cards and mentions what comes next. Lineo keeps the decision with its why. A new chat, asked what's next, answers: pay on delivery, ahead of PayPal, because a third of the customers don't have a card." />
 
 <sub>Answers from real Claude Code chats, shortened. <a href="docs/demo/README.md">How it was made</a></sub>
 

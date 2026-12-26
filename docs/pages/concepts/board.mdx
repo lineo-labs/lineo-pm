@@ -12,6 +12,10 @@ The task is also the unit of the project's [memory](/concepts/memory): it outliv
 
 Lineo opens on **Home**, which answers three questions: what is waiting for you (blocked or paused work, open questions of a thread), where each line of work is, and what was decided lately. You can answer a question right there: the answer is saved on its thread as a decision, so agents find it.
 
+<Shot name="home" alt="Home: a blocked task and an open question wait for an answer, then the two lines of work with their stops.">
+  Two things to decide, and where each line of work is.
+</Shot>
+
 **Search** (`Ctrl K` or `⌘K`) looks through tasks, threads, decisions, pages and discussions.
 
 ## Where tasks come from
@@ -69,11 +73,19 @@ The task page shows them under *Details*, and the working time of each agent whe
 | **Done** | The agent called `finish_task` with a summary. An agent continuing the same work reopens it with `join_task` (it gets the previous summary); `start_task` points agents to recently finished tasks that look like the same work. |
 | **Stopped** | You stopped it: its agents stop working on it. Only you can reopen it. Hidden by default on the board. |
 
+<Shot name="finished-task" alt="A finished task: the result first, then the steps with their results; beside them what was asked and the page it wrote.">
+  A finished task: the result first, then how it got there.
+</Shot>
+
 A task has an **owner** — the master agent that created or first joined it. Subagents work on their master's task.
 
 ## Cards
 
 Each card shows the title, the activity in progress (or what blocks it, or the result), how many steps are done and when it last changed. A pulsing dot means an agent is on it. Hover a card to pause or stop it; click it to open the task. **Activity** in the board header opens the live feed.
+
+<Shot name="board" alt="The board with three columns: to do, in progress and done. Two cards are threads with their line of stops, one task is blocked.">
+  Threads and single tasks, side by side.
+</Shot>
 
 A **thread** has one card for all its tasks: what is missing, its line of stops, the open questions, and the tasks agents are on right now, each with its own pause and stop. Click the card to open the thread, or a task in it to open that task. When every task is finished the card says *Nothing planned*: mark the thread done, or plan the next task.
 

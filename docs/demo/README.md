@@ -1,6 +1,6 @@
 # The README demo
 
-`demo.gif` shows one story: you work in a chat, you close it, and a new chat knows what comes next and why.
+[`demo.gif`](../public/demo.gif) shows one story: you work in a chat, you close it, and a new chat knows what comes next and why.
 
 ## What is real
 
@@ -29,7 +29,7 @@ The scene is `stage.html`: open it in a browser to watch it. To record it you ne
 cd docs/demo
 npm install --no-save --no-package-lock playwright-core
 node record.mjs frames
-python3 gif.py frames demo.gif
+python3 gif.py frames ../public/demo.gif
 ```
 
 `CHROME=/path/to/chrome` picks another browser. To take the screenshot again, from a running Lineo:

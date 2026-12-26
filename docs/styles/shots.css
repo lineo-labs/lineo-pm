@@ -1,0 +1,7 @@
+.shot { margin: 28px 0; }
+.shot img { display: block; width: 100%; height: auto; margin: 0 auto; border-radius: 12px; border: 1px solid rgba(20, 18, 40, 0.12); }
+.dark .shot img { border-color: rgba(255, 255, 255, 0.14); }
+.shot a { display: block; cursor: zoom-in; }
+.shot figcaption { margin-top: 10px; font-size: 14px; line-height: 1.5; text-align: center; opacity: 0.75; }
+.shot-dark, .dark .shot .shot-light { display: none !important; }
+.dark .shot .shot-dark { display: block !important; }

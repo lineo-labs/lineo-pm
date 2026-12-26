@@ -37,6 +37,14 @@ An agent starting or joining a task gets the essentials of the related pages —
 
 **Memory** in the sidebar has four tabs: **Pages**, **Decisions** (every decision of the workspace, with its why and where it was taken), **Discussions** ([brainstorms](/concepts/brainstorms)) and **What agents see** (the [project map](/concepts/memory#the-project-map)). A page shows its sections with the task or brainstorm each item comes from, the tasks that shaped it and its history. A task shows the pages it updated. Pages are read-only for you — ask an agent to change one — but you can mark them as outdated or delete them.
 
+<Shot name="page" alt="A knowledge page about checkout and payments: how it works, two decisions with their why, a pitfall and an open question, each with the task it comes from.">
+  A page: how it works now, what was decided and what to watch out for.
+</Shot>
+
+<Shot name="decisions" alt="The list of all the decisions of the project, with their why and where they were taken.">
+  Every decision of the project in one list.
+</Shot>
+
 ## Markdown
 
 Every page exports to Markdown (*Copy Markdown*, *Download*), and *Export Markdown* gives all pages of the workspace in one file (`GET /api/knowledge/export.md`). One page is at `GET /api/knowledge/{id}/markdown`: ask an agent to save it into the repository if you want it there.

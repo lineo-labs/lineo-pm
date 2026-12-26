@@ -1,5 +1,7 @@
 import { useConfig } from 'nextra-theme-docs';
 
+import { Clip, Shot } from './components/Shot';
+
 const basePath = process.env.GITHUB_PAGES === 'true' ? '/lineo-pm' : '';
 const tagline = 'Project memory for coding agents, built around tasks instead of chats.';
 
@@ -52,6 +54,7 @@ function Head() {
 }
 
 const config = {
+  components: { Clip, Shot },
   logo: <Logo />,
   head: Head,
   // the violet of the logo

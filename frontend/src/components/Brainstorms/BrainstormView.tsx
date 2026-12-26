@@ -575,7 +575,7 @@ const NoteItem = ({
   return (
     <li
       className={`group flex items-start gap-2 border-b border-line/[0.08] py-2.5 text-sm ${
-        closed ? "bg-transparent text-fg-faint" : "bg-surface/60 text-fg-muted"
+        closed ? "text-fg-faint" : "text-fg-muted"
       }`}
     >
       <span className="min-w-0 flex-1">
