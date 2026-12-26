@@ -18,7 +18,9 @@ from datetime import datetime
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from src.db.models import Agent, KnowledgePage, PageItem, PageRevision, Task
+from src.db.models import (
+    Agent, Brainstorm, BrainstormNote, KnowledgePage, PageItem, PageRevision, Task, Thread, ThreadNote,
+)
 from src.db.models.knowledge import PAGE_ITEM_KINDS
 from src.services import plan_service
 from src.services.plan_service import NotFound, PlanError
@@ -87,12 +89,14 @@ def update_page(
     remove: list[int] | None = None,
     change: str | None = None,
     brainstorm_id: int | None = None,
+    outdated: bool | None = None,
 ) -> tuple[KnowledgePage, list[PageItem], list[str]]:
     """Create a page (no `page_id`, a `title`) or change only what changed in one.
 
     `add` items are decisions (with their why), pitfalls, code pointers or open questions, sourced to
     the agent's task (and `brainstorm_id` when they come from a discussion); `resolve` closes items
-    (answered questions, fixed pitfalls), `remove` deletes wrong ones. Each call is a revision.
+    (answered questions, fixed pitfalls), `remove` deletes wrong ones; `outdated` sets the page aside
+    (or brings it back). Each call is a revision.
     Returns the page, the items added and what changed, in words.
     """
     task = db.get(Task, agent.task_id) if agent.task_id else None
@@ -116,6 +120,9 @@ def update_page(
         if value is not None:
             setattr(page, field, value.strip() or None)
             changes.append(f"{field} rewritten")
+    if outdated is not None and outdated != bool(page.outdated):
+        page.outdated = outdated
+        changes.append("marked outdated" if outdated else "current again")
     added: list[PageItem] = []
     for item in add or []:
         kind = str(item.get("kind") or "").strip().lower()
@@ -140,7 +147,7 @@ def update_page(
         if ids:
             changes.append(f"{len(ids)} {verb}")
     if not changes:
-        raise PlanError("Nothing to change: pass what, how, add, resolve or remove")
+        raise PlanError("Nothing to change: pass what, how, add, resolve, remove or outdated")
     page.updated_at = now
     page.updated_by_agent_id = agent.id
     page.updated_by_task_id = task.id if task else None
@@ -149,6 +156,18 @@ def update_page(
     db.commit()
     db.refresh(page)
     return page, added, changes
+
+
+def set_outdated(db: Session, page: KnowledgePage, outdated: bool) -> KnowledgePage:
+    """The human sets a page aside, or brings it back."""
+    if bool(page.outdated) != outdated:
+        now = datetime.utcnow()
+        page.outdated, page.updated_at = outdated, now
+        page.updated_by_agent_id = page.updated_by_task_id = None
+        db.add(PageRevision(page_id=page.id, change="marked outdated" if outdated else "current again", created_at=now))
+        db.commit()
+        db.refresh(page)
+    return page
 
 
 def delete(db: Session, page: KnowledgePage) -> None:
@@ -160,8 +179,12 @@ def delete(db: Session, page: KnowledgePage) -> None:
 
 # --------------------------------------------------------------------------- finding
 
-def listing(db: Session, workspace: str | None = None, query: str | None = None) -> list[KnowledgePage]:
+def listing(db: Session, workspace: str | None = None, query: str | None = None,
+            current: bool = False) -> list[KnowledgePage]:
+    """Pages by title, or the ones about `query`; `current` leaves the outdated ones out."""
     q = db.query(KnowledgePage)
+    if current:
+        q = q.filter(KnowledgePage.outdated.is_(False))
     if workspace:
         q = q.filter(KnowledgePage.workspace == workspace)
     pages = q.order_by(KnowledgePage.title.asc()).all()
@@ -194,10 +217,30 @@ def rank(db: Session, title: str, description: str | None, pages: list[Knowledge
 
 def for_task(db: Session, task: Task) -> list[KnowledgePage]:
     """Pages a task is likely about (by its title, description, summary and activities)."""
-    pages = listing(db, task.workspace)
+    pages = listing(db, task.workspace, current=True)
     activities = " ".join(a.title for a in plan_service.task_activities(db, task.id))
     text = " ".join(filter(None, [task.description, task.summary, activities]))
     return [p for _, p in rank(db, task.title, text, pages)][:PAGES_PER_TASK]
+
+
+def decisions(db: Session, workspace: str | None = None) -> list[dict]:
+    """Every decision that still holds, wherever it was written (pages, threads, brainstorms), newest first."""
+    found: list[dict] = []
+    for model, parent, link, kind, still in (
+        (PageItem, KnowledgePage, PageItem.page_id, "page", (PageItem.resolved.is_(False), KnowledgePage.outdated.is_(False))),
+        (ThreadNote, Thread, ThreadNote.thread_id, "thread", ()),
+        (BrainstormNote, Brainstorm, BrainstormNote.brainstorm_id, "brainstorm", (BrainstormNote.superseded.is_(False),)),
+    ):
+        query = db.query(model, parent).join(parent, parent.id == link).filter(model.kind == "decision", *still)
+        if workspace:
+            query = query.filter(parent.workspace == workspace)
+        found += [{"text": note.text, "source": kind, "source_id": owner.id, "source_title": owner.title,
+                   "workspace": owner.workspace, "task_id": getattr(note, "task_id", None), "created_at": note.created_at}
+                  for note, owner in query]
+    unique: dict[str, dict] = {}  # one copied from a discussion to a page or a thread is listed once, where it went
+    for item in found:
+        unique.setdefault(" ".join(item["text"].split()).lower(), item)
+    return sorted(unique.values(), key=lambda d: d["created_at"], reverse=True)
 
 
 # --------------------------------------------------------------------------- reading
@@ -205,6 +248,8 @@ def for_task(db: Session, task: Task) -> list[KnowledgePage]:
 def render(db: Session, page: KnowledgePage) -> str:
     """A page for an agent, with item ids (to resolve or remove them)."""
     lines = [f"PAGE #{page.id} {page.title}" + (f" [{page.workspace}]" if page.workspace else "")]
+    if page.outdated:
+        lines.append("OUTDATED: it no longer holds, kept as history.")
     if page.what:
         lines.append(f"What it is: {page.what}")
     if page.how:
@@ -253,7 +298,7 @@ def touched_by(db: Session, task: Task, exclude: set[int] = frozenset()) -> list
     Unlike `for_task` it would rather propose one too many: measured on the tasks of this project that had
     updated pages, asking for a close match (`rank`) found 1 of 18, this 15.
     """
-    pages = [p for p in listing(db, task.workspace) if p.id not in exclude]
+    pages = [p for p in listing(db, task.workspace, current=True) if p.id not in exclude]
     if not pages:
         return []
     activities = plan_service.task_activities(db, task.id)
@@ -309,7 +354,7 @@ def render_list(db: Session, pages: list[KnowledgePage], limit: int = 30) -> str
                   .group_by(PageItem.page_id).all())
     out = ["PAGES:"]
     for page in pages[:limit]:
-        out.append(f"- #{page.id} {page.title} — {counts.get(page.id, 0)} items, updated {page.updated_at:%Y-%m-%d}"
+        out.append(f"- #{page.id} {page.title}{' (outdated)' if page.outdated else ''} — {counts.get(page.id, 0)} items, updated {page.updated_at:%Y-%m-%d}"
                    + (f"\n  {page.what[:160]}" if page.what else ""))
     if len(pages) > limit:
         out.append(f"... and {len(pages) - limit} more: narrow with query.")
@@ -319,6 +364,8 @@ def render_list(db: Session, pages: list[KnowledgePage], limit: int = 30) -> str
 def markdown(db: Session, page: KnowledgePage) -> str:
     """A page as Markdown, for the repository or anywhere else."""
     lines = [f"# {page.title}", ""]
+    if page.outdated:
+        lines += ["_Outdated: it no longer holds, kept as history._", ""]
     if page.what:
         lines += [page.what, ""]
     if page.how:

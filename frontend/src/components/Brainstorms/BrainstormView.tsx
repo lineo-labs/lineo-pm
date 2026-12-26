@@ -99,12 +99,12 @@ export const BrainstormView = ({ brainstormId, agents, now, onBack, onOpenTask, 
   const archived = brainstorm.status === "archived";
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="border-b border-line/[0.06] px-6 pb-4 pt-4">
-        <div className="flex items-center gap-3">
+    <div className="flex flex-col lg:min-h-0 lg:flex-1">
+      <header className="border-b border-line/[0.08] px-5 pb-5 pt-6 md:px-8">
+        <div className="flex flex-wrap items-center gap-3">
           <nav className="flex min-w-0 items-center gap-2 text-sm">
             <button type="button" onClick={onBack} className="text-fg-subtle transition-colors hover:text-fg">
-              Brainstorms
+              Discussions
             </button>
             {brainstorm.workspace && (
               <>
@@ -114,9 +114,7 @@ export const BrainstormView = ({ brainstormId, agents, now, onBack, onOpenTask, 
             )}
           </nav>
           <span
-            className={`rounded-full px-2 py-0.5 text-2xs font-medium ${
-              archived ? "bg-line/[0.06] text-fg-subtle" : "bg-accent/15 text-accent-fg"
-            }`}
+            className={`rounded-full px-2 py-0.5 text-2xs font-medium ${archived ? "bg-line/[0.06] text-fg-subtle" : "bg-accent/15 text-accent-fg"}`}
           >
             {archived ? "Archived" : "Open"}
           </span>
@@ -127,9 +125,7 @@ export const BrainstormView = ({ brainstormId, agents, now, onBack, onOpenTask, 
             <button
               type="button"
               className="btn-secondary"
-              onClick={() =>
-                change({ status: archived ? "open" : "archived" }, archived ? "Restored" : "Archived — agents won't add to it")
-              }
+              onClick={() => change({ status: archived ? "open" : "archived" }, archived ? "Restored" : "Archived — agents won't add to it")}
             >
               {archived ? "Restore" : "Archive"}
             </button>
@@ -155,8 +151,8 @@ export const BrainstormView = ({ brainstormId, agents, now, onBack, onOpenTask, 
 
         <TitleEditor title={brainstorm.title} onSave={(title) => change({ title: title || null }, "Renamed")} />
         <p className="mt-1 text-2xs text-fg-faint">
-          {brainstorm.messages} message{brainstorm.messages === 1 ? "" : "s"} · started {timeAgo(brainstorm.createdAt, now)} ·
-          updated {timeAgo(brainstorm.updatedAt, now)} ·{" "}
+          {brainstorm.messages} message{brainstorm.messages === 1 ? "" : "s"} · started {timeAgo(brainstorm.createdAt, now)} · updated{" "}
+          {timeAgo(brainstorm.updatedAt, now)} ·{" "}
           {brainstorm.distilledAt ? (
             <span title="The agent distills the discussion when it stops after several exchanges, changes topic or starts a task from it">
               distilled {timeAgo(brainstorm.distilledAt, now)}
@@ -170,22 +166,21 @@ export const BrainstormView = ({ brainstormId, agents, now, onBack, onOpenTask, 
           ) : (
             <span className={brainstorm.undistilled ? "text-st-hold" : ""}>not distilled yet</span>
           )}
-          {brainstorm.tokens && (
-            <>
-              {" "}
-              <TokenChip tokens={brainstorm.tokens} showLineo />
-            </>
-          )}
         </p>
-        <SessionChips sessions={brainstorm.sessions} className="mt-2" />
+        {(brainstorm.tokens || brainstorm.sessions.length > 0) && (
+          <details className="mt-2">
+            <summary className="w-fit cursor-pointer text-xs text-fg-subtle transition-colors hover:text-fg">Details</summary>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {brainstorm.tokens && <TokenChip tokens={brainstorm.tokens} showLineo />}
+              <SessionChips sessions={brainstorm.sessions} />
+            </div>
+          </details>
+        )}
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-        <section className="scroll-thin min-h-0 overflow-y-auto border-line/[0.06] px-6 py-5 lg:border-r">
-          <SummaryCard
-            summary={brainstorm.summary}
-            onSave={(summary) => change({ summary: summary || null }, "Saved")}
-          />
+      <div className="grid grid-cols-1 lg:min-h-0 lg:flex-1 lg:overflow-hidden lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        <section className="scroll-thin border-line/[0.08] px-5 py-6 md:px-8 lg:min-h-0 lg:overflow-y-auto lg:border-r">
+          <SummaryCard summary={brainstorm.summary} onSave={(summary) => change({ summary: summary || null }, "Saved")} />
           <h2 className="panel-title mb-3">What came out of it</h2>
           {brainstorm.notes.length === 0 && (
             <p className="mb-4 text-sm text-fg-subtle">
@@ -201,13 +196,13 @@ export const BrainstormView = ({ brainstormId, agents, now, onBack, onOpenTask, 
             const style = NOTE_STYLE[kind];
             const live = notes.filter((n) => !n.resolved && !n.superseded).length;
             return (
-              <div key={kind} className="mb-5">
+              <div key={kind} className="mb-8">
                 <h3 className={`mb-2 flex items-center gap-1.5 text-xs font-semibold ${style.tone}`}>
                   <Icon name={style.icon} size={13} />
                   {style.label}
                   <span className="font-normal text-fg-faint">{live}</span>
                 </h3>
-                <ul className="flex flex-col gap-1.5">
+                <ul className="flex flex-col">
                   {notes.map((n) => (
                     <NoteItem
                       key={n.id}
@@ -251,17 +246,19 @@ export const BrainstormView = ({ brainstormId, agents, now, onBack, onOpenTask, 
           {threads.length > 0 && (
             <>
               <h2 className="panel-title mb-3 mt-8">Threads it feeds</h2>
-              <ul className="flex flex-col gap-1.5">
+              <ul className="flex flex-col">
                 {threads.map((t) => (
                   <li key={t.id}>
                     <button
                       type="button"
                       onClick={() => onOpenThread(t.id)}
-                      className="flex w-full items-center gap-2 rounded-lg border border-line/[0.07] bg-surface/60 px-3 py-2 text-left text-sm transition-colors hover:border-line/[0.14] hover:bg-surface-2"
+                      className="flex w-full items-center gap-2 border-b border-line/[0.08] py-2.5 text-left text-sm transition-colors hover:text-accent-fg"
                     >
                       <Icon name="thread" size={14} className="text-accent-fg" />
                       <span className="min-w-0 flex-1 truncate">{t.title}</span>
-                      <span className="text-2xs text-fg-faint">{t.stops.length} stops · {t.status}</span>
+                      <span className="text-2xs text-fg-faint">
+                        {t.stops.length} stops · {t.status}
+                      </span>
                     </button>
                   </li>
                 ))}
@@ -271,17 +268,15 @@ export const BrainstormView = ({ brainstormId, agents, now, onBack, onOpenTask, 
 
           <h2 className="panel-title mb-3 mt-8">Work that came out of it</h2>
           {brainstorm.tasks.length === 0 ? (
-            <p className="text-sm text-fg-subtle">
-              Nothing yet. When an idea turns into a task, the task links back here.
-            </p>
+            <p className="text-sm text-fg-subtle">Nothing yet. When an idea turns into a task, the task links back here.</p>
           ) : (
-            <ul className="flex flex-col gap-1.5">
+            <ul className="flex flex-col">
               {brainstorm.tasks.map((t) => (
                 <li key={t.id}>
                   <button
                     type="button"
                     onClick={() => onOpenTask(t.id)}
-                    className="flex w-full items-center gap-2 rounded-lg border border-line/[0.07] bg-surface/60 px-3 py-2 text-left text-sm transition-colors hover:border-line/[0.14] hover:bg-surface-2"
+                    className="flex w-full items-center gap-2 border-b border-line/[0.08] py-2.5 text-left text-sm transition-colors hover:text-accent-fg"
                   >
                     <TaskStatusIcon status={t.status} size={14} />
                     <span className="min-w-0 flex-1 truncate">{t.title}</span>
@@ -293,7 +288,7 @@ export const BrainstormView = ({ brainstormId, agents, now, onBack, onOpenTask, 
           )}
         </section>
 
-        <section className="scroll-thin min-h-0 overflow-y-auto px-6 py-5">
+        <section className="scroll-thin px-5 py-6 md:px-8 lg:min-h-0 lg:overflow-y-auto">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="panel-title">Conversation</h2>
             <label className="flex cursor-pointer items-center gap-1.5 text-xs text-fg-subtle">
@@ -336,15 +331,8 @@ const TitleEditor = ({ title, onSave }: { title?: string; onSave: (title: string
 
   if (!editing) {
     return (
-      <button
-        type="button"
-        onClick={() => setEditing(true)}
-        className="group mt-2 flex max-w-full items-center gap-2 text-left"
-        title="Rename"
-      >
-        <h1 className={`truncate text-xl font-semibold tracking-tight ${title ? "" : "italic text-fg-muted"}`}>
-          {brainstormTitle(title)}
-        </h1>
+      <button type="button" onClick={() => setEditing(true)} className="group mt-2 flex max-w-full items-center gap-2 text-left" title="Rename">
+        <h1 className={`page-title ${title ? "" : "italic text-fg-muted"}`}>{brainstormTitle(title)}</h1>
         <Icon name="pencil" size={13} className="shrink-0 text-fg-faint opacity-0 transition-opacity group-hover:opacity-100" />
       </button>
     );
@@ -451,12 +439,14 @@ const Conversation = ({ events, agents }: { events: AgentEvent[] | null; agents:
           <li key={event.id} className={`mt-3 flex flex-col first:mt-0 ${mine ? "items-end" : "items-start"}`}>
             <div className={`mb-1 flex items-center gap-1.5 text-2xs text-fg-subtle ${mine ? "flex-row-reverse" : ""}`}>
               {mine ? <Avatar human size={16} /> : <Avatar agent={agent} size={16} />}
-              <span className="font-medium text-fg-muted">{mine ? "You" : agent?.name ?? "agent"}</span>
+              <span className="font-medium text-fg-muted">{mine ? "You" : (agent?.name ?? "agent")}</span>
               <span className="text-fg-faint">{clockTime(event.ts)}</span>
             </div>
             <div
               className={`max-w-[92%] break-words rounded-2xl px-3 py-2 text-sm ${
-                mine ? "whitespace-pre-wrap rounded-tr-md bg-accent text-white" : "rounded-tl-md border border-line/[0.08] bg-surface-2 text-fg"
+                mine
+                  ? "whitespace-pre-wrap rounded-tr-md bg-accent-strong text-white"
+                  : "rounded-tl-md border border-line/[0.08] bg-surface-2 text-fg"
               }`}
             >
               {mine ? text : <Markdown text={text} />}
@@ -468,13 +458,7 @@ const Conversation = ({ events, agents }: { events: AgentEvent[] | null; agents:
   );
 };
 
-const TurnIntoThread = ({
-  brainstorm,
-  onCreate,
-}: {
-  brainstorm: Brainstorm;
-  onCreate: (title: string, goal: string, ideaIds: number[]) => void;
-}) => {
+const TurnIntoThread = ({ brainstorm, onCreate }: { brainstorm: Brainstorm; onCreate: (title: string, goal: string, ideaIds: number[]) => void }) => {
   const ideas = brainstorm.notes.filter((n) => n.kind === "idea");
   const [title, setTitle] = useState(brainstorm.title ?? "");
   const [goal, setGoal] = useState("");
@@ -538,7 +522,7 @@ const SummaryCard = ({ summary, onSave }: { summary?: string; onSave: (summary: 
     if (draft.trim() !== (summary ?? "")) onSave(draft.trim());
   };
   return (
-    <div className="mb-6 rounded-xl border border-line/[0.07] bg-surface/60 p-4">
+    <div className="mb-9">
       <h2 className="panel-title mb-2">Where the discussion is</h2>
       {editing ? (
         <textarea
@@ -590,11 +574,11 @@ const NoteItem = ({
   const closed = note.resolved || note.superseded;
   return (
     <li
-      className={`group flex items-start gap-2 rounded-lg border border-line/[0.07] px-3 py-2 text-sm ${
+      className={`group flex items-start gap-2 border-b border-line/[0.08] py-2.5 text-sm ${
         closed ? "bg-transparent text-fg-faint" : "bg-surface/60 text-fg-muted"
       }`}
     >
-      <span className={`min-w-0 flex-1 ${closed ? "line-through decoration-fg-faint/60" : ""}`}>
+      <span className="min-w-0 flex-1">
         {isUrl(note.text) ? (
           <a href={note.text.trim()} target="_blank" rel="noreferrer" className="break-all text-accent-fg hover:underline">
             {note.text}
@@ -606,7 +590,7 @@ const NoteItem = ({
       </span>
       {note.resolved && <span className="shrink-0 text-2xs text-st-done">answered</span>}
       {note.superseded && <span className="shrink-0 text-2xs text-fg-subtle">superseded</span>}
-      <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+      <span className="flex shrink-0 items-center gap-0.5 on-hover">
         {note.kind === "question" && (
           <button
             type="button"
@@ -634,4 +618,3 @@ const NoteItem = ({
     </li>
   );
 };
-

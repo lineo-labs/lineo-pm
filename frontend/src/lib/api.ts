@@ -4,6 +4,7 @@ import type {
   Agent,
   AgentEvent,
   Brainstorm,
+  Decision,
   KnowledgePage,
   Message,
   PageDetail,
@@ -23,9 +24,8 @@ import type {
 export const API_BASE = import.meta.env.VITE_API_BASE ?? "/api";
 
 // The backend stores naive UTC timestamps.
-const utc = (value?: string | null): Date | undefined =>
-  value ? new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`) : undefined;
-const opt = <T,>(value: T | null | undefined): T | undefined => value ?? undefined;
+const utc = (value?: string | null): Date | undefined => (value ? new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`) : undefined);
+const opt = <T>(value: T | null | undefined): T | undefined => value ?? undefined;
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
@@ -44,8 +44,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
-const post = <T,>(path: string, body?: unknown) =>
-  request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+const post = <T>(path: string, body?: unknown) => request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const toTask = (d: any): Task => ({
@@ -72,6 +71,7 @@ const toCard = (d: any): TaskCard => ({
   activitiesTotal: d.activities_total,
   activitiesDone: d.activities_done,
   currentActivity: opt(d.current_activity),
+  blockedActivity: d.blocked_activity_id ? { id: d.blocked_activity_id, title: d.blocked_activity } : undefined,
   agentIds: d.agent_ids ?? [],
   elapsedSeconds: d.elapsed_seconds ?? 0,
   workSeconds: d.work_seconds ?? 0,
@@ -182,19 +182,14 @@ export const updateTask = async (
     brainstorm_id?: number | null;
     thread_id?: number | null;
   },
-) =>
-  toTask(await request(`/tasks/${id}`, { method: "PUT", body: JSON.stringify(changes) }));
+) => toTask(await request(`/tasks/${id}`, { method: "PUT", body: JSON.stringify(changes) }));
 export const deleteTask = (id: number) => request<void>(`/tasks/${id}`, { method: "DELETE" });
 export type TaskAction = "pause" | "resume" | "cancel" | "reopen";
 export const taskAction = async (id: number, action: TaskAction) => toTask(await post(`/tasks/${id}/${action}`));
 
 // Activities
-export const fetchActivities = async (taskId: number) =>
-  (await request<unknown[]>(`/tasks/${taskId}/activities`)).map(toActivity);
-export const createActivity = async (
-  taskId: number,
-  payload: { title: string; description?: string; afterActivityId?: number },
-) =>
+export const fetchActivities = async (taskId: number) => (await request<unknown[]>(`/tasks/${taskId}/activities`)).map(toActivity);
+export const createActivity = async (taskId: number, payload: { title: string; description?: string; afterActivityId?: number }) =>
   toActivity(
     await post(`/tasks/${taskId}/activities`, {
       title: payload.title,
@@ -213,26 +208,25 @@ export const reorderActivities = async (taskId: number, orderedIds: number[]) =>
   (await post<unknown[]>(`/tasks/${taskId}/activities/reorder`, { ordered_ids: orderedIds })).map(toActivity);
 export const exportActivitiesUrl = (taskId: number) => `${API_BASE}/tasks/${taskId}/activities/export`;
 
+export const fetchTaskConversation = async (taskId: number) => (await request<unknown[]>(`/tasks/${taskId}/conversation`)).map(toEvent);
+
 // Agents, activity feed, messages
-export const fetchTaskAgents = async (taskId: number) =>
-  (await request<unknown[]>(`/tasks/${taskId}/agents`)).map(toAgent);
+export const fetchTaskAgents = async (taskId: number) => (await request<unknown[]>(`/tasks/${taskId}/agents`)).map(toAgent);
 export const fetchTaskSessions = async (taskId: number) =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (await request<any[]>(`/tasks/${taskId}/sessions`)).map(toSession);
 export const fetchTaskEvents = async (taskId: number, activityId?: number) =>
-  (
-    await request<unknown[]>(`/tasks/${taskId}/events?limit=${activityId ? 2000 : 400}${activityId ? `&activity_id=${activityId}` : ""}`)
-  ).map(toEvent);
-export const fetchMessages = async (taskId: number) =>
-  (await request<unknown[]>(`/tasks/${taskId}/messages`)).map(toMessage);
+  (await request<unknown[]>(`/tasks/${taskId}/events?limit=${activityId ? 2000 : 400}${activityId ? `&activity_id=${activityId}` : ""}`)).map(
+    toEvent,
+  );
+export const fetchMessages = async (taskId: number) => (await request<unknown[]>(`/tasks/${taskId}/messages`)).map(toMessage);
 export const sendMessage = async (taskId: number, body: string, toAgentId?: number, activityId?: number) =>
   toMessage(await post(`/tasks/${taskId}/messages`, { body, to_agent_id: toAgentId ?? null, activity_id: activityId ?? null }));
 export const taskStreamUrl = (taskId: number, afterId: number) => `${API_BASE}/tasks/${taskId}/stream?after_id=${afterId}`;
 
 // Duplicates and merging
 export const fetchSimilarTasks = async (taskId: number) => (await request<unknown[]>(`/tasks/${taskId}/similar`)).map(toCard);
-export const mergeTask = async (taskId: number, intoTaskId: number) =>
-  toTask(await post(`/tasks/${taskId}/merge`, { into_task_id: intoTaskId }));
+export const mergeTask = async (taskId: number, intoTaskId: number) => toTask(await post(`/tasks/${taskId}/merge`, { into_task_id: intoTaskId }));
 
 // Brainstorms
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -281,21 +275,16 @@ export const fetchBrainstorms = async (options: { workspace?: string; q?: string
   return (await request<unknown[]>(`/brainstorms${query ? `?${query}` : ""}`)).map(toBrainstorm);
 };
 export const fetchBrainstorm = async (id: number) => toBrainstorm(await request(`/brainstorms/${id}`));
-export const updateBrainstorm = async (
-  id: number,
-  changes: { title?: string | null; status?: Brainstorm["status"]; summary?: string | null },
-) =>
+export const updateBrainstorm = async (id: number, changes: { title?: string | null; status?: Brainstorm["status"]; summary?: string | null }) =>
   toBrainstorm(await request(`/brainstorms/${id}`, { method: "PATCH", body: JSON.stringify(changes) }));
 export const deleteBrainstorm = (id: number) => request<void>(`/brainstorms/${id}`, { method: "DELETE" });
 /** Delete the brainstorms nothing came out of (untitled, no notes, no task, feeding no thread, idle). */
 export const cleanupBrainstorms = async (workspace?: string) =>
   (await post<{ deleted: number[] }>(`/brainstorms/cleanup${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ""}`)).deleted;
-export const addBrainstormNote = (id: number, kind: NoteKind, text: string) =>
-  post(`/brainstorms/${id}/notes`, { kind, text });
+export const addBrainstormNote = (id: number, kind: NoteKind, text: string) => post(`/brainstorms/${id}/notes`, { kind, text });
 export const updateBrainstormNote = (id: number, noteId: number, changes: { text?: string; resolved?: boolean; superseded?: boolean }) =>
   request(`/brainstorms/${id}/notes/${noteId}`, { method: "PATCH", body: JSON.stringify(changes) });
-export const deleteBrainstormNote = (id: number, noteId: number) =>
-  request<void>(`/brainstorms/${id}/notes/${noteId}`, { method: "DELETE" });
+export const deleteBrainstormNote = (id: number, noteId: number) => request<void>(`/brainstorms/${id}/notes/${noteId}`, { method: "DELETE" });
 export const fetchBrainstormConversation = async (id: number, thinking = false) =>
   (await request<unknown[]>(`/brainstorms/${id}/conversation${thinking ? "?thinking=true" : ""}`)).map(toEvent);
 
@@ -353,10 +342,8 @@ export const updateThread = async (
   changes: { title?: string; goal?: string | null; status?: ThreadStatus; summary?: string | null; missing?: string | null },
 ) => toThreadDetail(await request(`/threads/${id}`, { method: "PATCH", body: JSON.stringify(changes) }));
 export const deleteThread = (id: number) => request<void>(`/threads/${id}`, { method: "DELETE" });
-export const addThreadTask = async (id: number, taskId: number) =>
-  toThreadDetail(await post(`/threads/${id}/tasks`, { task_id: taskId }));
-export const planThreadTask = async (id: number, title: string) =>
-  toThreadDetail(await post(`/threads/${id}/tasks`, { title }));
+export const addThreadTask = async (id: number, taskId: number) => toThreadDetail(await post(`/threads/${id}/tasks`, { task_id: taskId }));
+export const planThreadTask = async (id: number, title: string) => toThreadDetail(await post(`/threads/${id}/tasks`, { title }));
 export const removeThreadTask = async (id: number, taskId: number) =>
   toThreadDetail(await request(`/threads/${id}/tasks/${taskId}`, { method: "DELETE" }));
 export const reorderThread = async (id: number, orderedTaskIds: number[]) =>
@@ -369,8 +356,7 @@ export const addThreadNote = async (id: number, kind: ThreadNote["kind"], text: 
   toThreadNote(await post(`/threads/${id}/notes`, { kind, text }));
 export const updateThreadNote = async (id: number, noteId: number, changes: { text?: string; resolved?: boolean }) =>
   toThreadNote(await request(`/threads/${id}/notes/${noteId}`, { method: "PATCH", body: JSON.stringify(changes) }));
-export const deleteThreadNote = (id: number, noteId: number) =>
-  request<void>(`/threads/${id}/notes/${noteId}`, { method: "DELETE" });
+export const deleteThreadNote = (id: number, noteId: number) => request<void>(`/threads/${id}/notes/${noteId}`, { method: "DELETE" });
 export const threadFromBrainstorm = async (brainstormId: number, payload: { title?: string; goal?: string; idea_ids: number[] }) =>
   toThreadDetail(await post(`/brainstorms/${brainstormId}/thread`, payload));
 export const fetchBrainstormThreads = async (brainstormId: number) =>
@@ -384,6 +370,7 @@ const toPage = (d: any): KnowledgePage => ({
   workspace: opt(d.workspace),
   what: opt(d.what),
   how: opt(d.how),
+  outdated: Boolean(d.outdated),
   createdAt: utc(d.created_at)!,
   updatedAt: utc(d.updated_at)!,
   updatedByAgentId: opt(d.updated_by_agent_id),
@@ -421,10 +408,23 @@ export const fetchPages = async (options: { workspace?: string; q?: string } = {
   return (await request<unknown[]>(`/knowledge${query ? `?${query}` : ""}`)).map(toPage);
 };
 export const fetchPage = async (id: number) => toPageDetail(await request(`/knowledge/${id}`));
+export const setPageOutdated = async (id: number, outdated: boolean) =>
+  toPage(await request(`/knowledge/${id}`, { method: "PATCH", body: JSON.stringify({ outdated }) }));
+/** Decisions that still hold, from pages, threads and brainstorms, newest first. */
+export const fetchDecisions = async (workspace?: string): Promise<Decision[]> =>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (await request<any[]>(`/decisions${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ""}`)).map((d) => ({
+    text: d.text,
+    source: d.source,
+    sourceId: d.source_id,
+    sourceTitle: opt(d.source_title),
+    workspace: opt(d.workspace),
+    taskId: opt(d.task_id),
+    createdAt: utc(d.created_at)!,
+  }));
 export const deletePage = (id: number) => request<void>(`/knowledge/${id}`, { method: "DELETE" });
 export const fetchTaskPages = async (taskId: number) => (await request<unknown[]>(`/tasks/${taskId}/pages`)).map(toPage);
-export const fetchThreadPages = async (threadId: number) =>
-  (await request<unknown[]>(`/threads/${threadId}/pages`)).map(toPage);
+export const fetchThreadPages = async (threadId: number) => (await request<unknown[]>(`/threads/${threadId}/pages`)).map(toPage);
 export const pageMarkdownUrl = (id: number) => `${API_BASE}/knowledge/${id}/markdown`;
 export const exportPagesUrl = (workspace?: string) =>
   `${API_BASE}/knowledge/export.md${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ""}`;
@@ -441,8 +441,7 @@ const toProject = (d: any): Project => ({
   mapTokens: d.map_tokens,
   mapBudget: d.map_budget,
 });
-export const fetchProject = async (workspace: string) =>
-  toProject(await request(`/project?workspace=${encodeURIComponent(workspace)}`));
+export const fetchProject = async (workspace: string) => toProject(await request(`/project?workspace=${encodeURIComponent(workspace)}`));
 export const describeProject = async (workspace: string, about: string) =>
   toProject(await request("/project", { method: "PUT", body: JSON.stringify({ workspace, about }) }));
 
@@ -461,4 +460,3 @@ export const fetchTaskUsage = async (taskId: number): Promise<TaskUsage> => {
     lineo: d.lineo ?? {},
   };
 };
-

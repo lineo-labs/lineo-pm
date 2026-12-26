@@ -1,15 +1,20 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { AppShell } from "./components/AppShell";
 import { Board } from "./components/Board/Board";
 import { BrainstormList } from "./components/Brainstorms/BrainstormList";
 import { BrainstormView } from "./components/Brainstorms/BrainstormView";
+import { Home } from "./components/Home/Home";
+import { useWaiting } from "./components/Home/waiting";
 import { KnowledgeList } from "./components/Knowledge/KnowledgeList";
 import { PageView } from "./components/Knowledge/PageView";
+import { DecisionList } from "./components/Memory/DecisionList";
+import type { MemorySection } from "./components/Memory/MemoryHeader";
 import { ProjectView } from "./components/Project/ProjectView";
 import { ConnectAgents } from "./components/Run/ConnectAgents";
 import { TaskView } from "./components/Run/RunView";
-import { Sidebar } from "./components/Sidebar";
+import { Search, decisionRoute } from "./components/Search";
+import { MobileNav, Sidebar } from "./components/Sidebar";
 import { ThreadView } from "./components/Threads/ThreadView";
 import { Icon } from "./components/ui/Icon";
 import { Modal } from "./components/ui/Modal";
@@ -17,6 +22,7 @@ import { ToastProvider } from "./components/ui/Toast";
 import { useBoardLive } from "./lib/useLive";
 
 export type Route =
+  | { name: "home" }
   | { name: "board" }
   | { name: "task"; id: number }
   | { name: "brainstorms" }
@@ -24,6 +30,7 @@ export type Route =
   | { name: "thread"; id: number }
   | { name: "knowledge" }
   | { name: "page"; id: number }
+  | { name: "decisions" }
   | { name: "project" };
 
 /** Where the app is: a view inside a scope (one workspace, or all of them when undefined). */
@@ -33,6 +40,8 @@ interface Location {
 }
 
 const parseRoute = (path: string): Route => {
+  if (path.startsWith("board")) return { name: "board" };
+  if (path.startsWith("decisions")) return { name: "decisions" };
   if (path.startsWith("brainstorms")) return { name: "brainstorms" };
   if (path.startsWith("knowledge")) return { name: "knowledge" };
   if (path.startsWith("project")) return { name: "project" };
@@ -43,7 +52,7 @@ const parseRoute = (path: string): Route => {
   const brainstorm = path.match(/^brainstorm\/(\d+)/);
   if (brainstorm) return { name: "brainstorm", id: Number(brainstorm[1]) };
   const match = path.match(/^task\/(\d+)/);
-  return match ? { name: "task", id: Number(match[1]) } : { name: "board" };
+  return match ? { name: "task", id: Number(match[1]) } : { name: "home" };
 };
 
 // #/w/<workspace>/<view> inside a workspace, #/<view> across all of them.
@@ -60,18 +69,16 @@ const parseHash = (): Location => {
   return { workspace, route: parseRoute(scoped[2]) };
 };
 
-const routePath = (route: Route): string =>
-  route.name === "board" ? "" : "id" in route ? `${route.name}/${route.id}` : route.name;
+const routePath = (route: Route): string => (route.name === "home" ? "" : "id" in route ? `${route.name}/${route.id}` : route.name);
 
-const buildHash = ({ workspace, route }: Location) =>
-  `#/${workspace ? `w/${encodeURIComponent(workspace)}/` : ""}${routePath(route)}`;
+const buildHash = ({ workspace, route }: Location) => `#/${workspace ? `w/${encodeURIComponent(workspace)}/` : ""}${routePath(route)}`;
 
 /** The list a detail view belongs to: where to land when its item may not be in the new scope. */
 const listOf = (route: Route): Route => {
   switch (route.name) {
     case "task":
     case "thread":
-      return { name: "board" };
+      return { name: "home" };
     case "brainstorm":
       return { name: "brainstorms" };
     case "page":
@@ -98,7 +105,7 @@ export const App = () => {
   const [location, setLocation] = useState<Location>(() => {
     const parsed = parseHash();
     // A bare URL reopens the last workspace used; any explicit URL wins.
-    if (!parsed.workspace && parsed.route.name === "board" && !window.location.hash.replace(/^#\/?/, "")) {
+    if (!parsed.workspace && parsed.route.name === "home" && !window.location.hash.replace(/^#\/?/, "")) {
       try {
         const last = window.localStorage.getItem(WS_KEY);
         if (last) {
@@ -139,131 +146,149 @@ export const App = () => {
   // Changing scope keeps the current view; a detail view falls back to its list.
   const setWorkspace = (ws?: string) => go(listOf(parseHash().route), ws);
 
+  const openHome = () => go({ name: "home" });
   const openTask = (id: number) => go({ name: "task", id });
   const openBoard = () => go({ name: "board" });
-  const openWorkspaceBoard = (ws: string) => go({ name: "board" }, ws);
   const openBrainstorms = () => go({ name: "brainstorms" });
+  const openMemory = (name: MemorySection) => go({ name });
   const openBrainstorm = (id: number) => go({ name: "brainstorm", id });
   // the thread may have changed (or be gone) while it was open: don't wait for the next resync
   const leaveThread = () => {
-    openBoard();
+    openHome();
     board.refresh();
   };
   const openThread = (id: number) => go({ name: "thread", id });
   const openKnowledge = () => go({ name: "knowledge" });
   const openPage = (id: number) => go({ name: "page", id });
-  const openProject = () => go({ name: "project" });
+  const [searching, setSearching] = useState(false);
+  const closeSearch = useCallback(() => setSearching(false), []);
+  const waiting = useWaiting(board.tasks, board.threads, workspace);
 
   useEffect(() => {
-    if (route.name === "board") document.title = "Lineo";
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearching((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (route.name === "board") document.title = "Board · Lineo";
   }, [route.name]);
 
-  const main = board.error && !board.tasks.length ? (
-    <div className="flex flex-1 items-center justify-center p-8 text-center">
-      <div className="max-w-sm">
-        <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-st-danger/10 text-st-danger">
-          <Icon name="alert" size={18} />
+  const main =
+    board.error && !board.tasks.length ? (
+      <div className="flex flex-1 items-center justify-center p-8 text-center">
+        <div className="max-w-sm">
+          <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-st-danger/10 text-st-danger">
+            <Icon name="alert" size={18} />
+          </div>
+          <p className="text-sm font-medium">Can't reach the Lineo backend</p>
+          <p className="mt-1 text-sm text-fg-subtle">{board.error}</p>
+          <button type="button" className="btn-secondary mt-4" onClick={board.refresh}>
+            Retry
+          </button>
         </div>
-        <p className="text-sm font-medium">Can't reach the Lineo backend</p>
-        <p className="mt-1 text-sm text-fg-subtle">{board.error}</p>
-        <button type="button" className="btn-secondary mt-4" onClick={board.refresh}>
-          Retry
-        </button>
       </div>
-    </div>
-  ) : route.name === "task" ? (
-    <TaskView
-      key={route.id}
-      taskId={route.id}
-      now={now}
-      onBack={openBoard}
-      onOpenWorkspace={openWorkspaceBoard}
-      onDeleted={openBoard}
-      onOpenTask={openTask}
-      onOpenBrainstorm={openBrainstorm}
-      onOpenThread={openThread}
-      onOpenPage={openPage}
-    />
-  ) : route.name === "page" ? (
-    <PageView
-      key={route.id}
-      pageId={route.id}
-      agents={board.agents}
-      now={now}
-      onBack={openKnowledge}
-      onOpenTask={openTask}
-      onOpenBrainstorm={openBrainstorm}
-    />
-  ) : route.name === "project" ? (
-    <ProjectView
-      key={workspace}
-      workspace={workspace}
-      workspaces={board.workspaces}
-      now={now}
-      onWorkspace={setWorkspace}
-      onOpenTask={openTask}
-      onOpenThread={openThread}
-      onOpenBrainstorm={openBrainstorm}
-      onOpenPage={openPage}
-    />
-  ) : route.name === "knowledge" ? (
-    <KnowledgeList workspace={workspace} now={now} onOpen={openPage} />
-  ) : route.name === "thread" ? (
-    <ThreadView
-      key={route.id}
-      threadId={route.id}
-      boardTasks={board.tasks}
-      agents={board.agents}
-      now={now}
-      onBack={leaveThread}
-      onOpenTask={openTask}
-      onOpenBrainstorm={openBrainstorm}
-      onOpenPage={openPage}
-    />
-  ) : route.name === "brainstorm" ? (
-    <BrainstormView
-      key={route.id}
-      brainstormId={route.id}
-      agents={board.agents}
-      now={now}
-      onBack={openBrainstorms}
-      onOpenTask={openTask}
-      onOpenThread={openThread}
-    />
-  ) : route.name === "brainstorms" ? (
-    <BrainstormList workspace={workspace} now={now} onOpen={openBrainstorm} onOpenTask={openTask} />
-  ) : (
-    <Board
-      live={board}
-      now={now}
-      workspace={workspace}
-      onOpenTask={openTask}
-      onOpenThread={openThread}
-      onConnect={() => setConnectOpen(true)}
-    />
-  );
+    ) : route.name === "task" ? (
+      <TaskView
+        key={route.id}
+        taskId={route.id}
+        now={now}
+        onBack={openHome}
+        onDeleted={leaveThread}
+        onOpenTask={openTask}
+        onOpenBrainstorm={openBrainstorm}
+        onOpenThread={openThread}
+        onOpenPage={openPage}
+      />
+    ) : route.name === "page" ? (
+      <PageView
+        key={route.id}
+        pageId={route.id}
+        agents={board.agents}
+        now={now}
+        onBack={openKnowledge}
+        onOpenTask={openTask}
+        onOpenBrainstorm={openBrainstorm}
+      />
+    ) : route.name === "project" ? (
+      <ProjectView
+        key={workspace}
+        workspace={workspace}
+        workspaces={board.workspaces}
+        now={now}
+        onWorkspace={setWorkspace}
+        onSection={openMemory}
+        onOpenTask={openTask}
+        onOpenThread={openThread}
+        onOpenBrainstorm={openBrainstorm}
+        onOpenPage={openPage}
+      />
+    ) : route.name === "knowledge" ? (
+      <KnowledgeList workspace={workspace} now={now} onOpen={openPage} onSection={openMemory} />
+    ) : route.name === "decisions" ? (
+      <DecisionList workspace={workspace} now={now} onOpen={(d) => go(decisionRoute(d))} onSection={openMemory} />
+    ) : route.name === "thread" ? (
+      <ThreadView
+        key={route.id}
+        threadId={route.id}
+        boardTasks={board.tasks}
+        agents={board.agents}
+        now={now}
+        onBack={leaveThread}
+        onOpenTask={openTask}
+        onOpenBrainstorm={openBrainstorm}
+        onOpenPage={openPage}
+      />
+    ) : route.name === "brainstorm" ? (
+      <BrainstormView
+        key={route.id}
+        brainstormId={route.id}
+        agents={board.agents}
+        now={now}
+        onBack={openBrainstorms}
+        onOpenTask={openTask}
+        onOpenThread={openThread}
+      />
+    ) : route.name === "brainstorms" ? (
+      <BrainstormList workspace={workspace} now={now} onOpen={openBrainstorm} onOpenTask={openTask} onSection={openMemory} />
+    ) : route.name === "home" ? (
+      <Home
+        live={board}
+        waiting={waiting}
+        now={now}
+        workspace={workspace}
+        onOpenTask={openTask}
+        onOpenThread={openThread}
+        onOpenDecision={(d) => go(decisionRoute(d))}
+        onDecisions={() => openMemory("decisions")}
+        onConnect={() => setConnectOpen(true)}
+      />
+    ) : (
+      <Board live={board} now={now} workspace={workspace} onOpenTask={openTask} onOpenThread={openThread} onConnect={() => setConnectOpen(true)} />
+    );
+
+  const nav = {
+    tasks: board.tasks,
+    threads: board.threads,
+    workspaces: board.workspaces,
+    workspace,
+    waiting: waiting.length,
+    route,
+    onWorkspace: setWorkspace,
+    onGo: (r: Route) => go(r),
+    onSearch: () => setSearching(true),
+    onConnect: () => setConnectOpen(true),
+  };
 
   return (
     <ToastProvider>
-      <AppShell
-        sidebar={
-          <Sidebar
-            tasks={board.tasks}
-            agents={board.agents}
-            workspaces={board.workspaces}
-            workspace={workspace}
-            onWorkspace={setWorkspace}
-            onBoard={openBoard}
-            onBrainstorms={openBrainstorms}
-            onKnowledge={openKnowledge}
-            onProject={openProject}
-            route={route.name}
-            onConnect={() => setConnectOpen(true)}
-            now={now}
-          />
-        }
-        main={main}
-      />
+      <AppShell scrollKey={buildHash(location)} sidebar={<Sidebar {...nav} />} bottom={<MobileNav {...nav} />} main={main} />
+      {searching && <Search tasks={board.tasks} threads={board.threads} workspace={workspace} onGo={(r) => go(r)} onClose={closeSearch} />}
       <Modal
         open={connectOpen}
         onClose={() => setConnectOpen(false)}

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { describeProject, fetchProject } from "../../lib/api";
 import { timeAgo } from "../../lib/format";
 import type { Project } from "../../lib/types";
+import { MemoryHeader, type MemorySection } from "../Memory/MemoryHeader";
 import { Icon } from "../ui/Icon";
 import { useToast } from "../ui/Toast";
 import { type MapRef, parseMap } from "./parseMap";
@@ -12,6 +13,7 @@ interface ProjectViewProps {
   workspaces: string[];
   now: number;
   onWorkspace: (workspace: string) => void;
+  onSection: (section: MemorySection) => void;
   onOpenTask: (id: number) => void;
   onOpenThread: (id: number) => void;
   onOpenBrainstorm: (id: number) => void;
@@ -21,7 +23,7 @@ interface ProjectViewProps {
 const REFRESH_MS = 20000;
 
 /** What a new session knows from its first message: the project's description and its map. */
-export const ProjectView = ({ workspace, workspaces, now, onWorkspace, ...open }: ProjectViewProps) => {
+export const ProjectView = ({ workspace, workspaces, now, onWorkspace, onSection, ...open }: ProjectViewProps) => {
   const toast = useToast();
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState<string>();
@@ -52,7 +54,7 @@ export const ProjectView = ({ workspace, workspaces, now, onWorkspace, ...open }
   }, [load]);
 
   useEffect(() => {
-    document.title = "Project map · Lineo";
+    document.title = "What agents see · Lineo";
   }, []);
 
   const save = async (about: string) => {
@@ -68,20 +70,13 @@ export const ProjectView = ({ workspace, workspaces, now, onWorkspace, ...open }
     }
   };
 
-  const openRef = ({ kind, id }: MapRef) =>
-    ({ t: open.onOpenTask, th: open.onOpenThread, b: open.onOpenBrainstorm, p: open.onOpenPage })[kind](id);
+  const openRef = ({ kind, id }: MapRef) => ({ t: open.onOpenTask, th: open.onOpenThread, b: open.onOpenBrainstorm, p: open.onOpenPage })[kind](id);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center gap-3 border-b border-line/[0.06] px-6 py-4">
-        <div className="min-w-0">
-          <h1 className="text-[15px] font-semibold tracking-tight">Project map{workspace ? ` · ${workspace}` : ""}</h1>
-          <p className="mt-0.5 text-xs text-fg-subtle">What an agent knows as soon as a new session starts.</p>
-        </div>
-      </header>
-
-      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-6 py-6">
-        <div className="mx-auto flex max-w-3xl flex-col gap-6">
+    <div className="page">
+      <MemoryHeader section="project" onSection={onSection} />
+      <div className="mt-8">
+        <div className="flex flex-col gap-10">
           {!workspace ? (
             <PickWorkspace workspaces={workspaces} onWorkspace={onWorkspace} />
           ) : !project ? (
@@ -102,10 +97,10 @@ export const ProjectView = ({ workspace, workspaces, now, onWorkspace, ...open }
             <>
               <Description project={project} now={now} onSave={save} />
               <section>
-                <div className="mb-2 flex items-center gap-3">
-                  <h2 className="panel-title">Map</h2>
+                <div className="mb-3 flex flex-wrap items-center gap-3">
+                  <h2 className="font-semibold">The map a new session starts with</h2>
                   <span className="text-2xs tabular-nums text-fg-subtle" title="Estimated tokens, and the limit the map never exceeds">
-                    ~{project.mapTokens} of {project.mapBudget} tokens
+                    {project.mapTokens} of {project.mapBudget} tokens
                   </span>
                   <button type="button" className="btn-ghost ml-auto" aria-pressed={raw} onClick={() => setRaw(!raw)}>
                     <Icon name={raw ? "list" : "terminal"} size={13} /> {raw ? "Show as list" : "Show as the agent reads it"}
@@ -157,7 +152,7 @@ const Description = ({ project, now, onSave }: { project: Project; now: number; 
   return (
     <section>
       <div className="mb-2 flex items-center gap-3">
-        <h2 className="panel-title">What this project is</h2>
+        <h2 className="font-semibold">What this project is</h2>
         {draft === null && project.about && (
           <button type="button" className="btn-ghost ml-auto" onClick={() => setDraft(project.about ?? "")}>
             <Icon name="pencil" size={13} /> Edit
@@ -191,8 +186,8 @@ const Description = ({ project, now, onSave }: { project: Project; now: number; 
           </div>
         </>
       ) : project.about ? (
-        <div className="rounded-xl border border-line/[0.07] bg-surface/60 p-4">
-          <p className="break-words text-sm">{project.about}</p>
+        <div>
+          <p className="max-w-[68ch] break-words text-fg-muted">{project.about}</p>
           {project.updatedAt && (
             <p className="mt-2 text-2xs text-fg-faint">
               Written by {project.updatedBy ?? "you"} {timeAgo(project.updatedAt, now)}
@@ -214,10 +209,9 @@ const Description = ({ project, now, onSave }: { project: Project; now: number; 
 
 const MapList = ({ text, onOpen }: { text: string; onOpen: (ref: MapRef) => void }) => {
   const sections = parseMap(text);
-  if (!sections.length)
-    return <p className="rounded-xl border border-line/[0.07] bg-surface/60 p-4 text-sm text-fg-subtle">Nothing recorded yet.</p>;
+  if (!sections.length) return <p className="rounded-xl border border-line/[0.07] bg-surface/60 p-4 text-sm text-fg-subtle">Nothing recorded yet.</p>;
   return (
-    <div className="flex flex-col gap-5 rounded-xl border border-line/[0.07] bg-surface/60 p-4">
+    <div className="flex flex-col gap-7">
       {sections.map((section) => (
         <div key={section.title}>
           <h3 className="mb-1 text-2xs font-medium text-fg-subtle">{section.title}</h3>

@@ -177,7 +177,8 @@ def _decisions(db: Session, workspace: str | None) -> _Section:
     collect(db.query(ThreadNote, Thread.id).join(Thread, Thread.id == ThreadNote.thread_id)
             .filter(ThreadNote.kind == "decision"), ThreadNote, Thread, "th")
     collect(db.query(PageItem, KnowledgePage.id).join(KnowledgePage, KnowledgePage.id == PageItem.page_id)
-            .filter(PageItem.kind == "decision", PageItem.resolved.is_(False)), PageItem, KnowledgePage, "p")
+            .filter(PageItem.kind == "decision", PageItem.resolved.is_(False), KnowledgePage.outdated.is_(False)),
+            PageItem, KnowledgePage, "p")
     lines, seen = [], set()
     for _, text, ref in sorted(found, key=lambda x: x[0], reverse=True):
         if text not in seen and len(lines) < limit:
@@ -187,7 +188,7 @@ def _decisions(db: Session, workspace: str | None) -> _Section:
 
 
 def _pages(db: Session, workspace: str | None) -> _Section:
-    pages = sorted(knowledge_service.listing(db, workspace), key=lambda p: p.updated_at, reverse=True)
+    pages = sorted(knowledge_service.listing(db, workspace, current=True), key=lambda p: p.updated_at, reverse=True)
     lines = [f"  p{p.id} {_short(p.title, 80)}  {_cost(knowledge_service.render(db, p))}" for p in pages[:20]]
     return _Section("KNOWLEDGE", lines, "search(query)", len(pages))
 

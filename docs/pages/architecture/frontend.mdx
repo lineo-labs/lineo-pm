@@ -10,30 +10,44 @@ React 18, TypeScript, Vite, Tailwind CSS. No component or state library: a small
 
 ```
 frontend/src/
-├── App.tsx                    # shell, hash routing, connect modal
+├── App.tsx                    # hash routing, connect modal
 ├── lib/
 │   ├── api.ts                 # REST client and DTO mapping
 │   ├── useLive.ts             # useBoardLive / useTaskLive: fetch + SSE subscription, watchdog, resync
+│   ├── theme.ts               # dark and light
+│   ├── decisions.ts           # splits a decision into the choice and its why
 │   ├── format.ts              # labels, time and token formatting, agent tree
 │   └── types.ts
 ├── components/
-│   ├── Sidebar.tsx            # board, knowledge, brainstorms, project map, workspaces, connect
-│   ├── Board/                 # columns, thread cards and cards of tasks on no thread, branch filter, new task and thread forms
-│   ├── Run/                   # task view: activities, agents, feed, timeline, activity drawer,
-│   │                          # sessions, tokens, thread place, brainstorm origin, pages it updated
-│   ├── Threads/               # thread page (the line, where we are, feeds it)
-│   ├── Brainstorms/           # list, detail (summary, notes, conversation), turn into a thread
-│   ├── Project/               # project map: description to edit, entries to open, text agents read
+│   ├── AppShell.tsx           # sidebar, page, bottom bar on a phone
+│   ├── Sidebar.tsx            # search, Home, Board, Memory, lines of work, workspaces, theme
+│   ├── Search.tsx             # one search over tasks, threads, decisions, pages and discussions
+│   ├── Home/                  # what waits for you, the lines of work, latest decisions
+│   ├── Board/                 # columns, thread and task cards, branch filter, activity panel, forms
+│   ├── Run/                   # task page: result, steps, conversation, activity, timeline, details
+│   ├── Threads/               # thread page and the line itself (Stop, Rail)
+│   ├── Memory/                # tabs of the Memory section, decisions list
 │   ├── Knowledge/             # pages list, page view, Markdown export
-│   └── ui/                    # Icon, Avatar, StatusIcon, Menu, Modal, Toast, SessionChip, TokenChip
+│   ├── Brainstorms/           # discussions: list, detail, turn into a thread
+│   ├── Project/               # what agents see: description to edit, map entries, exact text
+│   └── ui/                    # Icon, Avatar, Crumbs, StateLabel, InlineCode, Menu, Modal, Toast, …
 └── index.css                  # design tokens (CSS variables) and component classes
 ```
 
-Routes: `#/` board · `#/task/:id` · `#/thread/:id` · `#/brainstorms` · `#/brainstorm/:id` · `#/knowledge` · `#/page/:id` · `#/project`.
+Routes: `#/` home · `#/board` · `#/task/:id` · `#/thread/:id` · `#/knowledge` · `#/page/:id` · `#/decisions` · `#/brainstorms` · `#/brainstorm/:id` · `#/project`. With a workspace selected they start with `#/w/:workspace`.
 
 ## Design system
 
 Colors are CSS variables in `index.css` (`--canvas`, `--surface`, `--fg`, `--accent`, `--st-progress`, `--st-hold`…), exposed to Tailwind in `tailwind.config.cjs` as `bg-surface`, `text-fg-muted`, `text-st-done` and so on. Component classes (`btn-primary`, `field`, `kbd`, `panel-title`, `skeleton`) keep markup consistent.
+
+Both themes use the same variables: `data-theme="light"` on `<html>` swaps their values. The first visit follows the system; the choice made in the sidebar is kept in the browser and applied before the first paint.
+
+A few rules hold the pages together:
+
+- the line with its stops is the only decoration; violet marks the line and the main action, the other colors only mark a state;
+- one important thing per page, and results before history;
+- times, tokens, models and sessions sit under *Details*, not on every row;
+- text is at least 12 px, with a contrast of at least 4.5 in both themes.
 
 ## Live data
 
@@ -50,11 +64,12 @@ Only the latest reload applies its result (an older, slower response is dropped)
 
 | Key | Where | Action |
 |---|---|---|
+| `Ctrl K` / `⌘K` | Everywhere | Search |
 | `C` | Board | New task |
-| `N` | Task | New activity |
+| `N` | Task | Add a step |
 | `M` | Task | Focus the message composer |
-| `1` / `2` | Task | Activities / Timeline |
-| `Esc` | Task | Back to the board (or close the activity detail) |
+| `1` / `2` / `3` | Task | Conversation / Activity / Timeline |
+| `Esc` | Task | Back (or close the activity detail) |
 
 ## Development
 

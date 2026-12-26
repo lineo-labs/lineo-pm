@@ -1,15 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 
 import { addThreadTask, createTask, createThread, removeThreadTask, taskAction, updateThread } from "../../lib/api";
 import { clockTime, isTyping } from "../../lib/format";
 import type { BoardLive } from "../../lib/useLive";
-import type { Label, TaskCard, TaskStatus, Thread } from "../../lib/types";
+import type { TaskCard, TaskStatus, Thread } from "../../lib/types";
 import { ThreadPicker } from "../Threads/ThreadPicker";
 import { Avatar } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
 import { Menu, MenuItem } from "../ui/Menu";
 import { Modal } from "../ui/Modal";
-import { TaskStatusIcon } from "../ui/StatusIcon";
 import { useToast } from "../ui/Toast";
 import { NewTaskForm } from "./NewTaskForm";
 import { NewThreadForm } from "./NewThreadForm";
@@ -45,6 +44,7 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
   const [draggedId, setDraggedId] = useState<number>();
   const [filing, setFiling] = useState<TaskCard>();
   const [showStopped, setShowStopped] = useState(false);
+  const [showFeed, setShowFeed] = useState(false);
   const [branch, setBranchState] = useState<string | undefined>(() => {
     try {
       return window.localStorage.getItem(BRANCH_KEY) || undefined;
@@ -78,19 +78,10 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
   const hidden = all.filter((i) => i.column !== "cancelled").length - items.filter((i) => i.column !== "cancelled").length;
   // looked up on every render: if the task moved meanwhile (an agent filed it), the drag is over
   const dragged = all.flatMap((i) => (i.kind === "task" && i.task.id === draggedId ? [i.task] : []))[0];
-  const onLabel = async (label: Label) => {
-    if (label.key === "branch") setBranch(branch === label.value ? undefined : label.value);
-    if (label.key === "session") {
-      try {
-        await navigator.clipboard.writeText(label.value);
-        toast(`Session id copied: ${label.value}`, "success");
-      } catch {
-        toast(label.value, "info");
-      }
-    }
-  };
   const stopped = items.filter((i) => i.column === "cancelled");
   const columns = COLUMNS.filter((c) => c.status !== "paused" || items.some((i) => i.column === "paused"));
+
+  const shownColumns = [...columns, ...(showStopped ? [{ status: "cancelled" as TaskStatus, label: "Stopped", hint: "Stopped by you" }] : [])];
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -107,10 +98,7 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
     try {
       await taskAction(task.id, action);
       await live.refresh();
-      toast(
-        { pause: "Paused — agents will wait", resume: "Resumed", cancel: "Stopped — agents will stop", reopen: "Reopened" }[action],
-        "success",
-      );
+      toast({ pause: "Paused — agents will wait", resume: "Resumed", cancel: "Stopped — agents will stop", reopen: "Reopened" }[action], "success");
     } catch (err) {
       toast(err instanceof Error ? err.message : "API error", "error");
     }
@@ -153,44 +141,17 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
     .slice(0, 60);
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-3 border-b border-line/[0.06] px-6 py-4">
-          <div className="min-w-0">
-            <h1 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
-              {workspace ? (
-                <>
-                  <Icon name="folder" size={15} className="text-fg-subtle" />
-                  {workspace}
-                </>
-              ) : (
-                "Board"
-              )}
-            </h1>
-            <p className="mt-0.5 text-xs text-fg-subtle">
-              Everything your agents are doing. Pause, stop or add work at any time.
-            </p>
-          </div>
-          <span
-            className={`ml-2 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-2xs font-medium ${
-              live.connected ? "border-st-done/25 bg-st-done/[0.08] text-st-done" : "border-line/10 text-fg-subtle"
-            }`}
-          >
-            <span className={`h-1.5 w-1.5 rounded-full ${live.connected ? "animate-breathe bg-st-done" : "bg-fg-faint"}`} />
-            {live.connected ? "Live" : "Offline"}
-          </span>
-          <div className="ml-auto flex items-center gap-2">
+        <header className="flex flex-wrap items-center gap-3 px-5 pb-4 pt-7 md:px-8 md:pt-9">
+          <h1 className="page-title">Board</h1>
+          {!live.connected && !live.loading && <span className="text-xs text-fg-subtle">Reconnecting</span>}
+          <div className="flex w-full flex-wrap items-center gap-2 md:ml-auto md:w-auto">
             {(branchCounts.length > 0 || branch) && (
               <Menu
                 align="right"
                 trigger={({ toggle }) => (
-                  <button
-                    type="button"
-                    onClick={toggle}
-                    className={`btn h-8 border text-xs ${
-                      branch ? "border-st-progress/40 bg-st-progress/10 text-st-progress" : "border-line/10 bg-surface-2 text-fg-muted hover:bg-surface-3"
-                    }`}
-                  >
+                  <button type="button" onClick={toggle} className={`btn-ghost ${branch ? "text-accent-fg" : ""}`}>
                     <Icon name="branch" size={13} />
                     <span className="max-w-[160px] truncate">{branch ?? "All branches"}</span>
                     <Icon name="chevronDown" size={12} />
@@ -227,37 +188,34 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
               </Menu>
             )}
             {stopped.length > 0 && (
-              <button type="button" className="btn-ghost h-8 text-xs" onClick={() => setShowStopped((v) => !v)}>
+              <button type="button" className="btn-ghost" onClick={() => setShowStopped((v) => !v)}>
                 {showStopped ? "Hide" : "Show"} stopped ({stopped.length})
               </button>
             )}
+            <button type="button" className="btn-ghost" aria-pressed={showFeed} onClick={() => setShowFeed((v) => !v)}>
+              {showFeed ? "Hide activity" : "Activity"}
+            </button>
             <button type="button" className="btn-secondary" onClick={() => setCreatingThread(true)}>
-              <Icon name="thread" size={14} />
               New thread
             </button>
             <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
               <Icon name="plus" size={14} />
               New task
-              <span className="kbd ml-1 border-white/20 bg-white/10 text-white/70">C</span>
+              <span className="ml-1 hidden font-mono text-xs md:inline">C</span>
             </button>
           </div>
         </header>
         {hidden > 0 && (
-          <div className="flex items-center gap-2 border-b border-line/[0.06] bg-line/[0.02] px-6 py-1.5 text-xs text-fg-subtle">
-            <Icon name="alert" size={12} />
+          <div className="flex items-center gap-2 px-5 pb-3 text-xs md:px-8 text-fg-subtle">
             {hidden} card{hidden === 1 ? "" : "s"} hidden by the branch “{branch}” filter
-            <button
-              type="button"
-              className="ml-1 text-accent-fg hover:underline"
-              onClick={() => setBranch(undefined)}
-            >
+            <button type="button" className="ml-1 text-accent-fg hover:underline" onClick={() => setBranch(undefined)}>
               Show all
             </button>
           </div>
         )}
 
         {live.loading ? (
-          <div className="grid flex-1 grid-cols-3 gap-4 p-6">
+          <div className="grid flex-1 gap-6 px-5 md:grid-cols-3 md:px-8">
             {[0, 1, 2].map((i) => (
               <div key={i} className="flex flex-col gap-3">
                 <div className="skeleton h-4 w-24" />
@@ -278,9 +236,6 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
         ) : items.length === 0 ? (
           <div className="flex flex-1 items-center justify-center p-8 text-center">
             <div className="max-w-sm">
-              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent-fg">
-                <Icon name="layers" size={20} />
-              </div>
               <p className="text-sm font-medium">The board is empty</p>
               <p className="mt-1 text-sm text-fg-subtle">
                 Connect an agent and give it some work — its task shows up here by itself. Or write a task for the agents.
@@ -300,99 +255,108 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
         ) : (
           <div className="scroll-thin min-h-0 flex-1 overflow-auto">
             <div
-              className="grid min-w-[760px] gap-4 p-5"
-              style={{ gridTemplateColumns: `repeat(${columns.length + (showStopped ? 1 : 0)}, minmax(240px, 1fr))` }}
+              className="grid gap-x-6 gap-y-10 px-5 pb-16 pt-2 md:min-w-[var(--board)] md:grid-cols-[repeat(var(--columns),minmax(0,1fr))] md:px-8"
+              style={{ "--columns": shownColumns.length, "--board": `${shownColumns.length * 250}px` } as CSSProperties}
             >
-              {[...columns, ...(showStopped ? [{ status: "cancelled" as TaskStatus, label: "Stopped", hint: "Stopped by you" }] : [])].map(
-                (column) => {
-                  const cards = items.filter((i) => i.column === column.status);
-                  return (
-                    <section key={column.status} aria-label={column.label} className="flex min-w-0 flex-col gap-2.5">
-                      <div className="flex items-center gap-2 px-1" title={column.hint}>
-                        <TaskStatusIcon status={column.status} size={14} />
-                        <h2 className="text-xs font-semibold text-fg-muted">{column.label}</h2>
-                        <span className="text-2xs tabular-nums text-fg-faint">{cards.length}</span>
-                      </div>
-                      {cards.map((item) =>
-                        item.kind === "thread" ? (
-                          <ThreadCardView
-                            key={item.key}
-                            thread={item.thread}
-                            tasks={item.tasks}
-                            updatedAt={item.updatedAt}
-                            agents={agentsById}
-                            now={now}
-                            onOpen={() => onOpenThread(item.thread.id)}
-                            onOpenTask={onOpenTask}
-                            onAction={act}
-                            onClose={() => closeThread(item.thread)}
-                            drop={dragged && (canJoin(dragged, item.thread) ? "accept" : "refuse")}
-                            onDropTask={() => dragged && file(dragged, item.thread)}
-                          />
-                        ) : (
-                          <TaskCardView
-                            key={item.key}
-                            task={item.task}
-                            agents={agentsById}
-                            now={now}
-                            onOpen={() => onOpenTask(item.task.id)}
-                            onAction={(action) => act(item.task, action)}
-                            onLabel={onLabel}
-                            onAddToThread={() => setFiling(item.task)}
-                            onDrag={(dragging) => setDraggedId(dragging ? item.task.id : undefined)}
-                            dragging={dragged?.id === item.task.id}
-                          />
-                        ),
-                      )}
-                      {cards.length === 0 && (
-                        <div className="rounded-xl border border-dashed border-line/[0.08] px-3 py-6 text-center text-xs text-fg-faint">
-                          {column.hint}
-                        </div>
-                      )}
-                    </section>
-                  );
-                },
-              )}
+              {shownColumns.map((column) => {
+                const cards = items.filter((i) => i.column === column.status);
+                return (
+                  <section
+                    key={column.status}
+                    aria-label={column.label}
+                    className={`flex min-w-0 flex-col gap-3 ${column.status === "in_progress" ? "max-md:order-first" : ""}`}
+                  >
+                    <div className="flex items-baseline gap-2 pb-1" title={column.hint}>
+                      <h2 className="font-semibold">{column.label}</h2>
+                      <span className="text-xs tabular-nums text-fg-subtle">{cards.length}</span>
+                    </div>
+                    {cards.map((item) =>
+                      item.kind === "thread" ? (
+                        <ThreadCardView
+                          key={item.key}
+                          thread={item.thread}
+                          tasks={item.tasks}
+                          updatedAt={item.updatedAt}
+                          agents={agentsById}
+                          now={now}
+                          showWorkspace={!workspace}
+                          onOpen={() => onOpenThread(item.thread.id)}
+                          onOpenTask={onOpenTask}
+                          onAction={act}
+                          onClose={() => closeThread(item.thread)}
+                          drop={dragged && (canJoin(dragged, item.thread) ? "accept" : "refuse")}
+                          onDropTask={() => dragged && file(dragged, item.thread)}
+                        />
+                      ) : (
+                        <TaskCardView
+                          key={item.key}
+                          task={item.task}
+                          agents={agentsById}
+                          now={now}
+                          showWorkspace={!workspace}
+                          onOpen={() => onOpenTask(item.task.id)}
+                          onAction={(action) => act(item.task, action)}
+                          onAddToThread={() => setFiling(item.task)}
+                          onDrag={(dragging) => setDraggedId(dragging ? item.task.id : undefined)}
+                          dragging={dragged?.id === item.task.id}
+                        />
+                      ),
+                    )}
+                    {cards.length === 0 && <p className="text-sm text-fg-subtle">{column.hint}</p>}
+                  </section>
+                );
+              })}
             </div>
           </div>
         )}
       </div>
 
-      <aside aria-label="Live feed" className="hidden w-[320px] shrink-0 flex-col border-l border-line/[0.06] xl:flex">
-        <div className="flex h-[69px] items-center border-b border-line/[0.06] px-4">
-          <h2 className="panel-title">Live</h2>
-        </div>
-        <ol className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 py-2">
-          {feed.length === 0 && <li className="mt-8 text-center text-xs text-fg-faint">Agent activity streams in here.</li>}
-          {feed.map((e) => {
-            const agent = e.agentId ? agentsById.get(e.agentId) : undefined;
-            const task = e.taskId ? tasksById.get(e.taskId) : undefined;
-            const summary = agent && e.summary.startsWith(agent.name) ? e.summary.slice(agent.name.length).replace(/^ · /, " ") : e.summary.replace(/^human /, " ");
-            return (
-              <li key={e.id}>
-                <button
-                  type="button"
-                  disabled={!task}
-                  onClick={() => task && onOpenTask(task.id)}
-                  className="flex w-full animate-fade-in items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-line/[0.03]"
-                >
-                  {agent ? <Avatar agent={agent} size={20} /> : <Avatar human size={20} />}
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xs leading-5 text-fg-muted">
-                      <span className="font-medium text-fg">{agent?.name ?? "You"}</span>
-                      {summary}
+      {showFeed && (
+        <aside
+          aria-label="Activity"
+          className="absolute inset-y-0 right-0 z-30 flex w-full shrink-0 flex-col border-l border-line/[0.08] bg-canvas shadow-pop sm:w-[340px] xl:static xl:shadow-none"
+        >
+          <div className="flex items-center px-4 pb-2 pt-6">
+            <h2 className="font-semibold">Activity</h2>
+            <button type="button" className="btn-icon ml-auto" onClick={() => setShowFeed(false)} aria-label="Hide activity">
+              <Icon name="x" size={15} />
+            </button>
+          </div>
+          <ol className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 py-2">
+            {feed.length === 0 && <li className="mt-8 text-center text-xs text-fg-faint">Agent activity streams in here.</li>}
+            {feed.map((e) => {
+              const agent = e.agentId ? agentsById.get(e.agentId) : undefined;
+              const task = e.taskId ? tasksById.get(e.taskId) : undefined;
+              const summary =
+                agent && e.summary.startsWith(agent.name)
+                  ? e.summary.slice(agent.name.length).replace(/^ · /, " ")
+                  : e.summary.replace(/^human /, " ");
+              return (
+                <li key={e.id}>
+                  <button
+                    type="button"
+                    disabled={!task}
+                    onClick={() => task && onOpenTask(task.id)}
+                    className="flex w-full animate-fade-in items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-line/[0.03]"
+                  >
+                    {agent ? <Avatar agent={agent} size={20} /> : <Avatar human size={20} />}
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs leading-5 text-fg-muted">
+                        <span className="font-medium text-fg">{agent?.name ?? "You"}</span>
+                        {summary}
+                      </span>
+                      <span className="mt-0.5 flex items-center gap-1.5 text-2xs text-fg-faint">
+                        {task && <span className="truncate text-fg-subtle">{task.title}</span>}
+                        <span className="shrink-0">· {clockTime(e.ts)}</span>
+                      </span>
                     </span>
-                    <span className="mt-0.5 flex items-center gap-1.5 text-2xs text-fg-faint">
-                      {task && <span className="truncate text-fg-subtle">{task.title}</span>}
-                      <span className="shrink-0">· {clockTime(e.ts)}</span>
-                    </span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      </aside>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </aside>
+      )}
 
       <Modal open={!!filing} onClose={() => setFiling(undefined)} title="Add to a thread" description={filing?.title} width={440}>
         {filing && (

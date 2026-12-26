@@ -9,7 +9,7 @@ module.exports = {
         surface: { DEFAULT: token("surface"), 2: token("surface-2"), 3: token("surface-3") },
         line: token("line"),
         fg: { DEFAULT: token("fg"), muted: token("fg-muted"), subtle: token("fg-subtle"), faint: token("fg-faint") },
-        accent: { DEFAULT: token("accent"), soft: token("accent-soft"), fg: token("accent-fg") },
+        accent: { DEFAULT: token("accent"), strong: token("accent-strong"), soft: token("accent-soft"), fg: token("accent-fg") },
         st: {
           todo: token("st-todo"),
           progress: token("st-progress"),
@@ -24,14 +24,14 @@ module.exports = {
         mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "monospace"],
       },
       fontSize: {
-        "2xs": ["10.5px", { lineHeight: "14px" }],
-        xs: ["11.5px", { lineHeight: "16px" }],
-        sm: ["13px", { lineHeight: "20px" }],
-        base: ["14px", { lineHeight: "22px" }],
+        "2xs": ["12px", { lineHeight: "16px" }],
+        xs: ["13px", { lineHeight: "19px" }],
+        sm: ["14px", { lineHeight: "21px" }],
+        base: ["15px", { lineHeight: "24px" }],
       },
       boxShadow: {
-        card: "0 0 0 1px rgb(var(--line) / 0.06), 0 1px 2px rgb(0 0 0 / 0.4)",
-        pop: "0 0 0 1px rgb(var(--line) / 0.08), 0 12px 32px -8px rgb(0 0 0 / 0.7), 0 4px 12px -4px rgb(0 0 0 / 0.5)",
+        card: "0 0 0 1px rgb(var(--line) / 0.06), 0 1px 2px rgb(var(--shadow) / 0.08)",
+        pop: "0 0 0 1px rgb(var(--line) / 0.08), 0 12px 32px -8px rgb(var(--shadow) / 0.35), 0 4px 12px -4px rgb(var(--shadow) / 0.2)",
         glow: "0 0 0 1px rgb(var(--st-hold) / 0.35), 0 0 32px -8px rgb(var(--st-hold) / 0.45)",
       },
       keyframes: {

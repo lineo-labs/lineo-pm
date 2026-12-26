@@ -34,6 +34,8 @@ export interface TaskCard extends Task {
   activitiesTotal: number;
   activitiesDone: number;
   currentActivity?: string;
+  /** The first activity waiting on something. */
+  blockedActivity?: { id: number; title: string };
   agentIds: number[];
   threadTitle?: string;
   tokens?: TokenCounts;
@@ -229,6 +231,8 @@ export interface KnowledgePage {
   workspace?: string;
   what?: string;
   how?: string;
+  /** No longer holds: kept, but not given to agents. */
+  outdated: boolean;
   createdAt: Date;
   updatedAt: Date;
   updatedByAgentId?: number;
@@ -264,4 +268,15 @@ export interface Project {
   map: string;
   mapTokens: number;
   mapBudget: number;
+}
+
+/** A decision that still holds, wherever it was written. */
+export interface Decision {
+  text: string;
+  source: "page" | "thread" | "brainstorm";
+  sourceId: number;
+  sourceTitle?: string;
+  workspace?: string;
+  taskId?: number;
+  createdAt: Date;
 }

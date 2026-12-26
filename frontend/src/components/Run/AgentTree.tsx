@@ -10,10 +10,11 @@ interface AgentTreeProps {
   now: number;
   selectedAgentId?: number;
   onSelectAgent: (agentId?: number) => void;
-  onConnect: () => void;
+  /** The task is over: nobody is working on it any more. */
+  closed?: boolean;
 }
 
-export const AgentTree = ({ agents, activities, agentSeconds, now, selectedAgentId, onSelectAgent, onConnect }: AgentTreeProps) => {
+export const AgentTree = ({ agents, activities, agentSeconds, now, selectedAgentId, onSelectAgent, closed = false }: AgentTreeProps) => {
   const taskIndex = new Map(activities.map((t, i) => [t.id, { task: t, n: i + 1 }]));
   const rows = agentTree(agents);
 
@@ -24,23 +25,9 @@ export const AgentTree = ({ agents, activities, agentSeconds, now, selectedAgent
         {rows.length > 0 && <span className="text-2xs text-fg-faint">{rows.length}</span>}
       </div>
 
-      {rows.length === 0 && (
-        <div className="rounded-xl border border-dashed border-line/10 p-4 text-center">
-          <div className="mx-auto mb-2 flex h-8 w-8 items-center justify-center rounded-lg bg-line/[0.05] text-fg-subtle">
-            <Icon name="bot" size={16} />
-          </div>
-          <p className="text-sm text-fg-muted">No agents yet</p>
-          <p className="mt-0.5 text-xs text-fg-subtle">Agents join when they pick this task up.</p>
-          <button type="button" className="btn-secondary mt-3 h-7 text-xs" onClick={onConnect}>
-            <Icon name="plug" size={13} />
-            Connect agents
-          </button>
-        </div>
-      )}
-
       <ul className="flex flex-col gap-1">
         {rows.map(({ agent, depth }) => {
-          const live = isLive(agent, now);
+          const live = !closed && isLive(agent, now);
           const current = agent.currentActivityId ? taskIndex.get(agent.currentActivityId) : undefined;
           const selected = agent.id === selectedAgentId;
           return (
@@ -57,9 +44,7 @@ export const AgentTree = ({ agents, activities, agentSeconds, now, selectedAgent
                 onClick={() => onSelectAgent(selected ? undefined : agent.id)}
                 title={`${agent.key} — click to filter the activity`}
                 className={`w-full rounded-xl border px-2.5 py-2 text-left transition-all ${
-                  selected
-                    ? "border-accent/40 bg-accent/[0.07]"
-                    : "border-transparent hover:border-line/[0.08] hover:bg-line/[0.03]"
+                  selected ? "border-accent/40 bg-accent/[0.07]" : "border-transparent hover:border-line/[0.08] hover:bg-line/[0.03]"
                 }`}
               >
                 <div className="flex items-center gap-2.5">
@@ -67,7 +52,6 @@ export const AgentTree = ({ agents, activities, agentSeconds, now, selectedAgent
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-sm font-medium">{agent.name}</span>
-                      <span className="rounded bg-line/[0.06] px-1 text-2xs text-fg-subtle">{agent.kind}</span>
                       {agentSeconds?.[agent.id] ? (
                         <span className="ml-auto text-2xs tabular-nums text-fg-subtle" title="Working time on this task">
                           {formatSeconds(agentSeconds[agent.id])}
@@ -81,7 +65,7 @@ export const AgentTree = ({ agents, activities, agentSeconds, now, selectedAgent
                         </span>
                       ) : live ? (
                         "Working"
-                      ) : agent.status === "done" ? (
+                      ) : closed || agent.status === "done" ? (
                         "Finished"
                       ) : (
                         "Idle"
@@ -124,7 +108,7 @@ const TodoList = ({ todos, expanded }: { todos: AgentTodo[]; expanded: boolean }
             <span
               className={
                 todo.status === "completed" || todo.status === "cancelled"
-                  ? "text-fg-faint line-through"
+                  ? "text-fg-faint"
                   : todo.status === "in_progress"
                     ? "text-fg"
                     : "text-fg-subtle"

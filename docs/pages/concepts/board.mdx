@@ -8,6 +8,12 @@ The **board** is the list of everything your agents are doing. A card is either 
 
 The task is also the unit of the project's [memory](/concepts/memory): it outlives the sessions that work on it, and keeps what they were asked, did and decided.
 
+## Home
+
+Lineo opens on **Home**, which answers three questions: what is waiting for you (blocked or paused work, open questions of a thread), where each line of work is, and what was decided lately. You can answer a question right there: the answer is saved on its thread as a decision, so agents find it.
+
+**Search** (`Ctrl K` or `⌘K`) looks through tasks, threads, decisions, pages and discussions.
+
 ## Where tasks come from
 
 - **From agents.** When an agent receives a request, it puts it on the board with `start_task`, usually with a first list of activities. You don't have to prepare anything.
@@ -37,9 +43,9 @@ Lineo labels each task automatically from the agents working on it — nobody ha
 | `branch` | the git branch the agent works on (read by the hook script / plugin); a task worked on two branches gets both |
 | `model` | the model the agent runs on |
 | `client` | the agent client: `claude`, `opencode`, … |
-| `session` | the client session ids that worked on the task (a subagent counts under its master's session); click it in the task view to copy it, e.g. for `claude --resume <id>` |
+| `session` | the client session ids that worked on the task (a subagent counts under its master's session); click it under *Details* in the task to copy it, e.g. for `claude --resume <id>` |
 
-Cards show the branch and the model. Use the **branch** menu in the board header — or click a branch chip on a card — to see only the work of that branch (a thread shows if any of its tasks is on it). Agents can filter too: `search(branch=…)`, and see finished work with `search(status="finished", since="2026-12-01")`.
+The task page lists them under *Details*. Use the **branch** menu in the board header to see only the work of that branch (a thread shows if any of its tasks is on it). Agents can filter too: `search(branch=…)`, and see finished work with `search(status="finished", since="2026-12-01")`.
 
 ## Time
 
@@ -51,7 +57,7 @@ Lineo measures time from what the agents do, with no timer to start:
 | **Elapsed** | from the first start to the end of the task (or now) |
 | **Agent time** | the sum of every agent's working time: larger than working time when subagents run in parallel |
 
-Cards show the working time; the task view shows all three, the working time of each agent and subagent, and the duration of each activity (start to end).
+The task page shows them under *Details*, and the working time of each agent when several worked on it.
 
 ## Task lifecycle
 
@@ -67,9 +73,9 @@ A task has an **owner** — the master agent that created or first joined it. Su
 
 ## Cards
 
-Each card shows the workspace, who created the task (you or an agent), the activity in progress, the progress bar of its activities and the agents on it (a green dot means active). Hover a card to pause or stop it; click it to open the task.
+Each card shows the title, the activity in progress (or what blocks it, or the result), how many steps are done and when it last changed. A pulsing dot means an agent is on it. Hover a card to pause or stop it; click it to open the task. **Activity** in the board header opens the live feed.
 
-A **thread** has one card for all its tasks: where the work is, its line of stops, how many brainstorms feed it and questions are open, and the tasks agents are on right now, each with its own pause and stop. Click the card to open the thread, or a task in it to open that task. When every task is finished the card says *Nothing planned*: mark the thread done, or plan the next task.
+A **thread** has one card for all its tasks: what is missing, its line of stops, the open questions, and the tasks agents are on right now, each with its own pause and stop. Click the card to open the thread, or a task in it to open that task. When every task is finished the card says *Nothing planned*: mark the thread done, or plan the next task.
 
 Drag the card of a task onto a thread to put it at the end of its line, or use *Add to a thread* on the card; **Undo** takes it back. The threads that can take it light up: same workspace, and only finished tasks on a thread that is done.
 
@@ -89,9 +95,9 @@ Every change to a task or its activities bumps the task **version**. Lineo remem
 
 ## Tokens
 
-Every card, task and activity shows the **tokens** it cost: output and fresh input (input plus what was written to the prompt cache). The tooltip adds what was read back from the cache — the context re-read at each turn, cheap — the reasoning tokens, and the split by model.
+A task shows the **tokens** it cost under *Details*: output and fresh input (input plus what was written to the prompt cache). The tooltip adds what was read back from the cache — the context re-read at each turn, cheap — the reasoning tokens, and the split by model.
 
-They come from the agents' own replies: the Claude Code hook script reads each reply's usage from the transcript, the opencode plugin the tokens of each finished message. A reply is counted once, under the task and the activity in progress when it was written; replies outside tasks count toward their brainstorm, which shows its own total (with Lineo's share) in the list and in its page. A **thread** shows the total of the tasks on it.
+They come from the agents' own replies: the Claude Code hook script reads each reply's usage from the transcript, the opencode plugin the tokens of each finished message. A reply is counted once, under the task and the activity in progress when it was written; replies outside tasks count toward their brainstorm, which shows its own total (with Lineo's share) in its page. A **thread** shows the total of the tasks on it.
 
 **Lineo's share** is what Lineo itself adds: the context it injects (session start, notices), the results of its tools, and what agents write to them — estimated from the text (about four characters a token). The task shows it as a percentage of the tokens added (`Lineo 4%`), and `GET /api/tasks/{id}/usage` breaks it down by tool, so you can see what to trim. No cost is estimated.
 

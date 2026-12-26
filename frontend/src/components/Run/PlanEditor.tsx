@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 
 import { createActivity, deleteActivity, reorderActivities, updateActivity } from "../../lib/api";
-import { STATUS_LABEL, STATUS_TEXT, duration } from "../../lib/format";
-import type { Activity, ActivityStatus, Agent, TokenCounts } from "../../lib/types";
-import { Avatar } from "../ui/Avatar";
+import { STATUS_LABEL, duration } from "../../lib/format";
+import type { Activity, ActivityStatus, Agent } from "../../lib/types";
+import { Stop } from "../Threads/line";
 import { Icon } from "../ui/Icon";
-import { TokenChip } from "../ui/TokenChip";
+import { InlineCode } from "../ui/InlineCode";
 import { Menu, MenuItem } from "../ui/Menu";
 import { StatusIcon } from "../ui/StatusIcon";
 
@@ -20,8 +20,6 @@ interface PlanEditorProps {
   onOpenActivity: (id: number) => void;
   onError: (message: string) => void;
   onRefresh: () => Promise<void>;
-  /** Tokens per activity id. */
-  tokens?: Record<number, TokenCounts>;
 }
 
 const STATUSES: ActivityStatus[] = ["todo", "in_progress", "blocked", "done"];
@@ -37,7 +35,6 @@ export const PlanEditor = ({
   onOpenActivity,
   onError,
   onRefresh,
-  tokens,
 }: PlanEditorProps) => {
   const byId = new Map(agents.map((a) => [a.id, a]));
   const [dragId, setDragId] = useState<number | null>(null);
@@ -73,40 +70,28 @@ export const PlanEditor = ({
 
   if (activities.length === 0 && insertAfter === undefined) {
     return (
-      <div className="mx-auto mt-10 max-w-sm text-center">
-        <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-accent/10 text-accent-fg">
-          <Icon name="list" size={18} />
-        </div>
-        <p className="text-sm font-medium">No activities yet</p>
-        <p className="mt-1 text-sm text-fg-subtle">
-          Add the steps you want, or let the agents break the task down themselves.
-        </p>
-        <button type="button" className="btn-primary mt-4" onClick={() => setInsertAfter(null)}>
-          <Icon name="plus" size={14} />
-          Add an activity
+      <div>
+        <p className="text-fg-muted">No steps yet. Add the ones you want, or let the agents break the task down.</p>
+        <button type="button" className="btn-secondary mt-3" onClick={() => setInsertAfter(null)}>
+          <Icon name="plus" size={14} /> Add a step
         </button>
       </div>
     );
   }
 
+  const lastStarted = activities.map((a) => a.status !== "todo").lastIndexOf(true);
+
   return (
-    <div className="mx-auto max-w-3xl">
+    <div>
       <ol className="relative">
         {activities.map((task, index) => {
           const owner = task.assigneeAgentId ? byId.get(task.assigneeAgentId) : undefined;
-          const proposer = task.changedBy === "agent" && task.changedByAgentId ? byId.get(task.changedByAgentId) : undefined;
           const fresh = task.changedAtVersion > openedAtVersion;
-          const last = index === activities.length - 1;
+          const on = task.status !== "todo";
+          // the line is lit as far as the last step that started
+          const next = index < lastStarted;
           return (
-            <li key={task.id} className="relative">
-              {!last && (
-                <span
-                  aria-hidden="true"
-                  className={`absolute left-[19px] top-8 h-[calc(100%-20px)] w-px ${
-                    task.status === "done" ? "bg-st-done/30" : "bg-line/[0.08]"
-                  }`}
-                />
-              )}
+            <li key={task.id} className="line-step relative pb-3" data-on={on || undefined} data-through={next || undefined}>
               <div
                 key={`${task.id}-${task.changedAtVersion}`}
                 draggable={editingId !== task.id}
@@ -120,11 +105,11 @@ export const PlanEditor = ({
                   if (overId !== task.id) setOverId(task.id);
                 }}
                 onDrop={() => drop(task.id)}
-                className={`group relative flex gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-line/[0.025] ${
+                className={`group relative flex gap-2.5 rounded-lg pb-1 pl-[19px] ${
                   dragId === task.id ? "opacity-40" : ""
                 } ${overId === task.id && dragId !== task.id ? "ring-1 ring-accent/50" : ""} ${fresh ? "animate-flash" : ""}`}
               >
-                <span className="absolute -left-4 top-3 cursor-grab text-fg-faint opacity-0 transition-opacity group-hover:opacity-100">
+                <span className="absolute -left-5 top-1 cursor-grab text-fg-faint opacity-0 transition-opacity group-hover:opacity-100">
                   <Icon name="grip" size={14} />
                 </span>
 
@@ -133,11 +118,17 @@ export const PlanEditor = ({
                     <button
                       type="button"
                       onClick={toggle}
-                      className="relative z-[1] mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-canvas transition-transform hover:scale-110"
+                      className="relative z-[1] flex h-6 w-6 shrink-0 items-center justify-center transition-transform hover:scale-110"
                       aria-label={`Status: ${STATUS_LABEL[task.status]}. Change status`}
                       title={STATUS_LABEL[task.status]}
                     >
-                      <StatusIcon status={task.status} />
+                      {task.status === "blocked" ? (
+                        <span className="rounded-full bg-canvas text-st-blocked">
+                          <Icon name="blocked" size={17} />
+                        </span>
+                      ) : (
+                        <Stop status={task.status} size={task.status === "in_progress" ? 16 : 12} live={!!owner && task.status === "in_progress"} />
+                      )}
                     </button>
                   )}
                 >
@@ -173,66 +164,53 @@ export const PlanEditor = ({
                   ) : (
                     <>
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="font-mono text-2xs tabular-nums text-fg-faint">{String(index + 1).padStart(2, "0")}</span>
                         <button
                           type="button"
                           onClick={() => onOpenActivity(task.id)}
                           title="See what the agents did"
-                          className={`text-left text-sm font-medium leading-6 transition-colors hover:text-accent-fg ${
-                            task.status === "done" ? "text-fg-subtle line-through decoration-fg-faint" : "text-fg"
-                          }`}
+                          className="break-words text-left font-medium underline-offset-4 hover:underline"
                         >
-                          {task.title}
+                          <InlineCode text={task.title} />
                         </button>
-                        {proposer && !owner && (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-accent/10 px-1.5 py-px text-2xs text-accent-fg">
-                            <Icon name="sparkle" size={10} />
-                            by {proposer.name}
-                          </span>
-                        )}
                       </div>
-                      {task.description && (
-                        <p className="mt-0.5 whitespace-pre-wrap text-sm text-fg-subtle">{task.description}</p>
+                      {task.description && !task.result && (
+                        <p className="max-w-[68ch] whitespace-pre-wrap break-words text-sm text-fg-muted">{task.description}</p>
                       )}
-                      {owner && (
-                        <div className="mt-1.5 flex items-center gap-1.5 text-xs text-fg-muted">
-                          <Avatar agent={owner} size={16} />
-                          <span>{owner.name}</span>
-                          {task.actualStart && (
-                            <span className={`tabular-nums ${STATUS_TEXT[task.status]}`}>
-                              · {duration(task.actualStart, task.actualEnd ?? new Date(now))}
-                            </span>
-                          )}
-                          <TokenChip tokens={tokens?.[task.id]} showLineo />
-                        </div>
-                      )}
-                      {!owner && tokens?.[task.id] && (
-                        <div className="mt-1.5">
-                          <TokenChip tokens={tokens[task.id]} showLineo />
-                        </div>
+                      {task.status === "blocked" && <p className="text-sm text-st-blocked">Blocked</p>}
+                      {task.status === "in_progress" && owner && (
+                        <p className="text-sm text-fg-subtle">
+                          {owner.name}
+                          {task.actualStart && `, for ${duration(task.actualStart, new Date(now))}`}
+                        </p>
                       )}
                       {task.result && (
-                        <div className="mt-2 rounded-lg border border-st-done/15 bg-st-done/[0.05] px-3 py-2 text-sm text-fg-muted">
-                          <span className="mb-0.5 block text-2xs font-semibold uppercase tracking-wider text-st-done/80">Result</span>
-                          <span className="whitespace-pre-wrap">{task.result}</span>
-                        </div>
+                        <p className="max-w-[68ch] whitespace-pre-wrap break-words text-sm text-fg-muted">
+                          <InlineCode text={task.result} />
+                        </p>
                       )}
                     </>
                   )}
                 </div>
 
                 {editingId !== task.id && (
-                  <div className="flex shrink-0 items-start gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-                    <button type="button" className="btn-icon" title="Edit" onClick={() => setEditingId(task.id)}>
+                  <div className="on-hover flex shrink-0 items-start">
+                    <button type="button" className="btn-icon" title="Edit" aria-label="Edit" onClick={() => setEditingId(task.id)}>
                       <Icon name="pencil" size={13} />
                     </button>
-                    <button type="button" className="btn-icon" title="Insert activity below" onClick={() => setInsertAfter(task.id)}>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      title="Insert step below"
+                      aria-label="Insert step below"
+                      onClick={() => setInsertAfter(task.id)}
+                    >
                       <Icon name="plus" size={15} />
                     </button>
                     <button
                       type="button"
                       className="btn-icon hover:text-st-danger"
-                      title="Delete activity"
+                      title="Delete step"
+                      aria-label="Delete step"
                       onClick={() => {
                         if (owner && task.status === "in_progress" && !confirm(`${owner.name} is working on this activity. Delete it anyway?`))
                           return;
@@ -246,7 +224,7 @@ export const PlanEditor = ({
               </div>
 
               {insertAfter === task.id && (
-                <div className="ml-10 mt-1 mb-2 animate-fade-in">
+                <div className="ml-[46px] mt-1 mb-2 animate-fade-in">
                   <StepForm
                     submitLabel="Insert"
                     onCancel={() => setInsertAfter(undefined)}
@@ -263,9 +241,9 @@ export const PlanEditor = ({
       </ol>
 
       {insertAfter === null ? (
-        <div className="ml-10 mt-2 animate-fade-in">
+        <div className="mt-2 animate-fade-in">
           <StepForm
-            submitLabel="Add activity"
+            submitLabel="Add"
             onCancel={() => setInsertAfter(undefined)}
             onSubmit={(title, description) => {
               run(() => createActivity(taskId, { title, description }));
@@ -274,16 +252,8 @@ export const PlanEditor = ({
           />
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={() => setInsertAfter(null)}
-          className="ml-1 mt-2 flex items-center gap-2.5 rounded-lg px-2 py-2 text-sm text-fg-subtle transition-colors hover:bg-line/[0.03] hover:text-fg-muted"
-        >
-          <span className="flex h-6 w-6 items-center justify-center rounded-md border border-dashed border-line/15">
-            <Icon name="plus" size={13} />
-          </span>
-          Add activity
-          <span className="kbd">N</span>
+        <button type="button" onClick={() => setInsertAfter(null)} className="mt-1 text-sm text-fg-subtle transition-colors hover:text-fg">
+          Add a step <span className="kbd ml-1 hidden md:inline-flex">N</span>
         </button>
       )}
     </div>
@@ -327,7 +297,8 @@ const StepForm = ({ initial, submitLabel, onSubmit, onCancel, keepOpen = false }
         autoFocus
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder="Activity title"
+        aria-label="Step"
+        placeholder="Step"
         className="w-full text-sm font-medium text-fg placeholder:text-fg-subtle focus:outline-none"
       />
       <textarea

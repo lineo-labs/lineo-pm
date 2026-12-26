@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
 
 import { sendMessage } from "../../lib/api";
 import { clockTime } from "../../lib/format";
@@ -7,16 +7,16 @@ import { Avatar } from "../ui/Avatar";
 import { Icon, type IconName } from "../ui/Icon";
 import { Menu, MenuItem } from "../ui/Menu";
 
-interface ActivityPanelProps {
-  taskId: number;
+interface ActivityFeedProps {
   agents: Agent[];
   events: AgentEvent[]; // newest first
   messages: Message[];
   selectedAgentId?: number;
   onClearAgent: () => void;
-  onError: (message: string) => void;
-  composerRef: RefObject<HTMLTextAreaElement>;
 }
+
+/** Events shown before asking for the earlier ones. */
+const PAGE = 40;
 
 type Filter = "all" | "messages" | "work";
 
@@ -42,120 +42,87 @@ const TYPE_META: Record<string, { icon: IconName; tone: string }> = {
 };
 
 const FILTERS: [Filter, string][] = [
-  ["all", "All"],
   ["work", "Progress"],
   ["messages", "Messages"],
+  ["all", "Everything"],
 ];
 
 const isWork = (e: AgentEvent) => !["tool_call", "message", "thinking", "said"].includes(e.type);
 
-export const ActivityPanel = ({
-  taskId,
-  agents,
-  events,
-  messages,
-  selectedAgentId,
-  onClearAgent,
-  onError,
-  composerRef,
-}: ActivityPanelProps) => {
+/** Everything that happened on the task, the latest last. */
+export const ActivityFeed = ({ agents, events, messages, selectedAgentId, onClearAgent }: ActivityFeedProps) => {
   const byId = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
   const messageById = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>("work");
+  const [limit, setLimit] = useState(PAGE);
   const [openedAtId] = useState(() => events[0]?.id ?? 0);
-  const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
 
-  const visible = useMemo(
+  const matching = useMemo(
     () =>
       events
         .filter((e) => (filter === "all" ? true : filter === "messages" ? e.type === "message" : isWork(e)))
-        .filter((e) => selectedAgentId == null || e.agentId === selectedAgentId)
-        .slice(0, 300)
-        .reverse(),
+        .filter((e) => selectedAgentId == null || e.agentId === selectedAgentId),
     [events, filter, selectedAgentId],
   );
-
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [visible.length]);
-
+  const visible = matching.slice(0, limit).reverse();
   const selected = selectedAgentId != null ? byId.get(selectedAgentId) : undefined;
 
   return (
-    <section aria-label="Activity" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-10 items-center gap-1 border-b border-line/[0.06] px-4">
-        <h3 className="panel-title mr-2">Activity</h3>
+    <div>
+      <div className="mb-4 flex flex-wrap items-center gap-1" role="group" aria-label="Show">
         {FILTERS.map(([id, label]) => (
           <button
             key={id}
             type="button"
+            aria-pressed={filter === id}
             onClick={() => setFilter(id)}
-            className={`rounded-md px-2 py-0.5 text-xs transition-colors ${
-              filter === id ? "bg-line/[0.08] text-fg" : "text-fg-subtle hover:text-fg-muted"
-            }`}
+            className={`rounded-md px-2 py-1 text-xs transition-colors ${filter === id ? "bg-line/[0.08] text-fg" : "text-fg-subtle hover:text-fg"}`}
           >
             {label}
           </button>
         ))}
-      </div>
-
-      {selected && (
-        <div className="flex items-center gap-2 border-b border-line/[0.06] bg-accent/[0.05] px-4 py-1.5 text-xs text-fg-muted">
-          <Avatar agent={selected} size={16} />
-          Only {selected.name}
-          <button type="button" onClick={onClearAgent} className="ml-auto text-fg-subtle hover:text-fg" aria-label="Clear filter">
-            <Icon name="x" size={13} />
-          </button>
-        </div>
-      )}
-
-      <div
-        ref={scroller}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-        }}
-        className="scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-3"
-      >
-        {visible.length === 0 ? (
-          <div className="mt-10 text-center text-sm text-fg-subtle">
-            <Icon name="activity" size={18} className="mx-auto mb-2 text-fg-faint" />
-            Nothing here yet.
-            <br />
-            Agent activity streams in live.
-          </div>
-        ) : (
-          <ol className="flex flex-col">
-            {visible.map((e, i) => {
-              const prev = visible[i - 1];
-              const fresh = e.id > openedAtId;
-              if (e.type === "message") {
-                const msg = messageById.get(Number(e.payload.message_id));
-                return (
-                  <MessageBubble
-                    key={e.id}
-                    event={e}
-                    message={msg}
-                    from={e.agentId ? byId.get(e.agentId) : undefined}
-                    to={msg?.toAgentId ? byId.get(msg.toAgentId) : undefined}
-                    fresh={fresh}
-                  />
-                );
-              }
-              const agent = e.agentId ? byId.get(e.agentId) : undefined;
-              const grouped = prev && prev.type !== "message" && prev.agentId === e.agentId;
-              return (
-                <EventRow key={e.id} event={e} agent={agent} showAuthor={!grouped} fresh={fresh} />
-              );
-            })}
-          </ol>
+        {selected && (
+          <span className="ml-2 inline-flex items-center gap-1.5 text-xs text-fg-muted">
+            Only {selected.name}
+            <button type="button" onClick={onClearAgent} className="btn-icon h-6 w-6" aria-label="Show every agent">
+              <Icon name="x" size={13} />
+            </button>
+          </span>
         )}
       </div>
 
-      <Composer taskId={taskId} agents={agents} onError={onError} composerRef={composerRef} />
-    </section>
+      {matching.length > visible.length && (
+        <button type="button" className="btn-secondary mb-4" onClick={() => setLimit((v) => v + PAGE * 3)}>
+          Show earlier
+        </button>
+      )}
+      {visible.length === 0 ? (
+        <p className="text-fg-muted">Nothing here yet.</p>
+      ) : (
+        <ol className="flex flex-col">
+          {visible.map((e, i) => {
+            const prev = visible[i - 1];
+            const fresh = e.id > openedAtId;
+            if (e.type === "message") {
+              const msg = messageById.get(Number(e.payload.message_id));
+              return (
+                <MessageBubble
+                  key={e.id}
+                  event={e}
+                  message={msg}
+                  from={e.agentId ? byId.get(e.agentId) : undefined}
+                  to={msg?.toAgentId ? byId.get(msg.toAgentId) : undefined}
+                  fresh={fresh}
+                />
+              );
+            }
+            const agent = e.agentId ? byId.get(e.agentId) : undefined;
+            const grouped = prev && prev.type !== "message" && prev.agentId === e.agentId;
+            return <EventRow key={e.id} event={e} agent={agent} showAuthor={!grouped} fresh={fresh} />;
+          })}
+        </ol>
+      )}
+    </div>
   );
 };
 
@@ -180,45 +147,29 @@ const EventRow = ({ event, agent, showAuthor, fresh }: { event: AgentEvent; agen
       )}
       <div className="flex items-start gap-2 py-[3px] pl-[26px]">
         <Icon name={meta.icon} size={12} className={`mt-[3px] shrink-0 ${meta.tone}`} />
-        <span
-          className={`min-w-0 flex-1 break-words ${quiet ? "font-mono text-2xs leading-5 text-fg-subtle" : "text-xs leading-5 text-fg-muted"}`}
-        >
+        <span className={`min-w-0 flex-1 break-words ${quiet ? "font-mono text-2xs leading-5 text-fg-subtle" : "text-sm text-fg-muted"}`}>
           {text}
         </span>
-        <time className="shrink-0 text-2xs tabular-nums text-fg-faint opacity-0 transition-opacity group-hover:opacity-100">
-          {clockTime(event.ts)}
-        </time>
+        <time className="shrink-0 text-2xs tabular-nums text-fg-faint">{clockTime(event.ts)}</time>
       </div>
     </li>
   );
 };
 
-const MessageBubble = ({
-  event,
-  message,
-  from,
-  to,
-  fresh,
-}: {
-  event: AgentEvent;
-  message?: Message;
-  from?: Agent;
-  to?: Agent;
-  fresh: boolean;
-}) => {
+const MessageBubble = ({ event, message, from, to, fresh }: { event: AgentEvent; message?: Message; from?: Agent; to?: Agent; fresh: boolean }) => {
   const mine = !event.agentId;
   const body = message?.body ?? event.summary.split(": ").slice(1).join(": ");
   return (
     <li className={`mt-3 flex flex-col first:mt-0 ${mine ? "items-end" : "items-start"} ${fresh ? "animate-fade-in" : ""}`}>
       <div className={`mb-1 flex items-center gap-1.5 text-2xs text-fg-subtle ${mine ? "flex-row-reverse" : ""}`}>
         {mine ? <Avatar human size={16} /> : <Avatar agent={from} size={16} />}
-        <span className="font-medium text-fg-muted">{mine ? "You" : from?.name ?? "agent"}</span>
+        <span className="font-medium text-fg-muted">{mine ? "You" : (from?.name ?? "agent")}</span>
         <span>→ {to ? to.name : "everyone"}</span>
         <span className="text-fg-faint">{clockTime(event.ts)}</span>
       </div>
       <div
         className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm ${
-          mine ? "rounded-tr-md bg-accent text-white" : "rounded-tl-md border border-line/[0.08] bg-surface-2 text-fg"
+          mine ? "rounded-tr-md bg-accent-strong text-white" : "rounded-tl-md border border-line/[0.08] bg-surface-2 text-fg"
         }`}
       >
         {body}
@@ -227,7 +178,8 @@ const MessageBubble = ({
   );
 };
 
-const Composer = ({
+/** A message for the agents of the task: they read it on their next action. */
+export const Composer = ({
   taskId,
   agents,
   onError,
@@ -265,13 +217,13 @@ const Composer = ({
 
   return (
     <form
-      className="border-t border-line/[0.06] p-3"
+      className="group/composer"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
       }}
     >
-      <div className="rounded-xl border border-line/10 bg-surface-2 transition-colors focus-within:border-accent/50 focus-within:ring-2 focus-within:ring-accent/15">
+      <div className="rounded-xl border border-line/[0.12] bg-surface shadow-pop transition-colors focus-within:border-accent/50 focus-within:ring-2 focus-within:ring-accent/15">
         <textarea
           ref={composerRef}
           value={draft}
@@ -283,11 +235,13 @@ const Composer = ({
             }
           }}
           rows={1}
-          placeholder={recipient ? `Message ${recipient.name}…` : "Message all agents…"}
-          className="block w-full resize-none px-3 pt-2.5 text-sm text-fg placeholder:text-fg-subtle focus:outline-none"
+          aria-label="Message the agents"
+          placeholder={recipient ? `Message ${recipient.name}` : agents.length > 1 ? "Message the agents" : "Message the agent"}
+          className="block w-full resize-none px-3.5 py-2.5 text-sm text-fg placeholder:text-fg-subtle focus:outline-none"
         />
-        <div className="flex items-center gap-2 px-2 pb-2 pt-1">
+        <div className={`items-center gap-2 px-2 pb-2 pt-1 ${draft || recipient ? "flex" : "hidden group-focus-within/composer:flex"}`}>
           <Menu
+            up
             trigger={({ toggle }) => (
               <button
                 type="button"
@@ -328,11 +282,11 @@ const Composer = ({
               </>
             )}
           </Menu>
-          <span className="ml-auto text-2xs text-fg-faint">read on their next action</span>
+          <span className="ml-auto text-xs text-fg-subtle">Read on the next action</span>
           <button
             type="submit"
             disabled={!draft.trim() || sending}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-accent text-white transition-all hover:brightness-110 disabled:bg-line/10 disabled:text-fg-faint"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-accent-strong text-white transition-all hover:brightness-110 disabled:bg-line/10 disabled:text-fg-faint"
             aria-label="Send"
           >
             <Icon name="send" size={13} />

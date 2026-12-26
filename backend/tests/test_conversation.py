@@ -75,3 +75,22 @@ async def test_conversation_of_a_task_without_one(client, plan):
         assert out.split("\n\n")[-1] == f"No conversation recorded for task #{task['id']} demo."
         lost = await session.call_tool("open_item", {"agent_key": "sess"})
         assert lost.is_error and "not on a task" in text(lost)
+
+
+def test_automatic_notices_are_not_the_humans_words(client, plan):
+    from tests.helpers import hook, join
+
+    task, _ = plan
+    hook(client, "SessionStart", source="startup")
+    join(client, task["id"])
+    hook(client, "UserPromptSubmit", prompt="fix the form")
+    hook(client, "UserPromptSubmit", prompt="<task-notification>\n<status>completed</status>\n</task-notification>")
+    said = client.get(f"/api/tasks/{task['id']}/conversation").json()
+    assert [e["payload"]["prompt"] for e in said if e["type"] == "prompt"] == ["fix the form"]
+
+
+def test_a_card_says_what_is_blocked(client, plan):
+    task, activities = plan
+    client.put(f"/api/tasks/{task['id']}/activities/{activities[1]['id']}", json={"status": "blocked"})
+    card = client.get(f"/api/tasks/{task['id']}").json()
+    assert (card["blocked_activity_id"], card["blocked_activity"]) == (activities[1]["id"], activities[1]["title"])

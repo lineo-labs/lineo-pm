@@ -2,26 +2,53 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Violet belongs to the line and to the main action; the other colors only say a state. */
 :root {
   color-scheme: dark;
-  --canvas: 9 9 11;
-  --surface: 17 17 20;
-  --surface-2: 23 23 27;
-  --surface-3: 32 32 38;
+  --canvas: 12 12 15;
+  --surface: 19 19 23;
+  --surface-2: 25 25 30;
+  --surface-3: 34 34 41;
   --line: 255 255 255;
-  --fg: 236 236 241;
-  --fg-muted: 166 166 178;
-  --fg-subtle: 118 118 132;
-  --fg-faint: 72 72 84;
-  --accent: 133 118 255;
-  --accent-soft: 133 118 255;
-  --accent-fg: 196 189 255;
-  --st-todo: 118 118 132;
-  --st-progress: 74 178 255;
-  --st-blocked: 255 132 92;
-  --st-done: 61 214 140;
-  --st-danger: 255 99 120;
-  --st-hold: 255 190 70;
+  --shadow: 0 0 0;
+  --fg: 239 239 243;
+  --fg-muted: 180 180 192;
+  --fg-subtle: 148 148 162;
+  --fg-faint: 136 136 150;
+  --accent: 139 123 255;
+  --accent-strong: 112 95 233;
+  --accent-soft: 139 123 255;
+  --accent-fg: 190 181 255;
+  --st-todo: 141 141 155;
+  --st-progress: 139 123 255;
+  --st-blocked: 255 138 102;
+  --st-done: 79 211 148;
+  --st-danger: 255 110 130;
+  --st-hold: 255 190 85;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --canvas: 252 252 251;
+  --surface: 255 255 255;
+  --surface-2: 247 247 245;
+  --surface-3: 238 238 236;
+  --line: 26 26 42;
+  --shadow: 26 26 42;
+  --fg: 24 24 31;
+  --fg-muted: 72 72 86;
+  --fg-subtle: 96 96 110;
+  --fg-faint: 106 106 120;
+  --accent: 100 80 224;
+  --accent-strong: 100 80 224;
+  --accent-soft: 100 80 224;
+  --accent-fg: 84 64 200;
+  --st-todo: 107 107 121;
+  --st-progress: 100 80 224;
+  --st-blocked: 176 62 26;
+  --st-done: 17 120 70;
+  --st-danger: 190 30 60;
+  --st-hold: 140 90 8;
 }
 
 @layer base {
@@ -63,10 +90,10 @@
       transition-all duration-150 disabled:pointer-events-none disabled:opacity-40 active:scale-[0.98];
   }
   .btn-primary {
-    @apply btn bg-accent text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(0_0_0/0.4)] hover:brightness-110;
+    @apply btn bg-accent-strong text-white hover:brightness-110;
   }
   .btn-secondary {
-    @apply btn border border-line/10 bg-surface-2 text-fg hover:border-line/[0.16] hover:bg-surface-3;
+    @apply btn border border-line/[0.12] text-fg hover:bg-line/[0.05];
   }
   .btn-ghost {
     @apply btn text-fg-muted hover:bg-line/[0.06] hover:text-fg;
@@ -78,11 +105,31 @@
     @apply inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-line/10 bg-surface-3 px-1 font-mono text-2xs text-fg-subtle;
   }
   .panel-title {
-    @apply text-2xs font-semibold uppercase tracking-[0.08em] text-fg-subtle;
+    @apply text-sm font-medium text-fg-subtle;
+  }
+  /* one column of reading, the same on every page */
+  .page {
+    @apply mx-auto w-full max-w-[820px] px-5 pb-28 pt-8 md:px-8 md:pt-14;
+  }
+  .page-wide {
+    @apply max-w-[1120px];
+  }
+  .page-title {
+    @apply text-balance text-2xl font-semibold tracking-tight md:text-[28px] md:leading-9;
+  }
+  .lead {
+    @apply max-w-[64ch] text-pretty text-[16px] leading-[26px] text-fg-muted md:text-[17px];
+  }
+  .row-link {
+    @apply underline-offset-4 decoration-fg-faint decoration-1 group-hover:underline;
+  }
+  /* controls that appear on hover stay visible where there is no mouse, and with the keyboard */
+  .on-hover {
+    @apply opacity-0 transition-opacity focus-within:opacity-100 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100;
   }
   .scroll-thin {
     scrollbar-width: thin;
-    scrollbar-color: rgb(var(--line) / 0.1) transparent;
+    scrollbar-color: rgb(var(--line) / 0.16) transparent;
   }
   .skeleton {
     @apply rounded-md;
@@ -177,4 +224,78 @@
   .md th {
     @apply bg-line/[0.04] font-semibold text-fg;
   }
+}
+
+/* The line of the logo: down from the title, a bend, then along the stops */
+.line-drop {
+  position: absolute;
+  left: 5px;
+  top: 14px;
+  bottom: 9px;
+  width: 26px;
+  border: solid rgb(var(--accent));
+  border-width: 0 0 2.5px 2.5px;
+  border-bottom-left-radius: 16px;
+}
+.line-drop::before {
+  content: "";
+  position: absolute;
+  left: -6.75px;
+  top: -6px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: rgb(var(--accent));
+}
+.line-stop {
+  position: relative;
+  display: flex;
+  flex: 0 1 var(--gap, 44px);
+  min-width: 13px;
+  height: 20px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.line-stop::before {
+  content: "";
+  position: absolute;
+  inset: 8.75px 0 auto;
+  height: 2.5px;
+  background: rgb(var(--accent));
+}
+.line-stop[data-off]::before {
+  background: rgb(var(--line) / 0.16);
+}
+.line-stop > * {
+  position: relative;
+  transition: transform 0.16s;
+}
+.line-stop:is(a, button):hover > * {
+  transform: scale(1.35);
+}
+.line-step::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: -6px;
+  width: 22px;
+  height: 18px;
+  border: solid rgb(var(--line) / 0.16);
+  border-width: 0 0 2.5px 2.5px;
+  border-bottom-left-radius: 13px;
+}
+.line-step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: -6px;
+  bottom: 6px;
+  width: 2.5px;
+  background: rgb(var(--line) / 0.16);
+}
+.line-step[data-on]::before {
+  border-color: rgb(var(--accent));
+}
+.line-step[data-through]:not(:last-child)::after {
+  background: rgb(var(--accent));
 }

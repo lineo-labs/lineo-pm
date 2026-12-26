@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { deletePage, fetchPage, pageMarkdownUrl } from "../../lib/api";
+import { deletePage, fetchPage, pageMarkdownUrl, setPageOutdated } from "../../lib/api";
+import { splitDecision } from "../../lib/decisions";
 import { isTyping, timeAgo } from "../../lib/format";
 import type { Agent, PageDetail, PageItem, PageItemKind } from "../../lib/types";
-import { Icon, type IconName } from "../ui/Icon";
+import { Crumbs } from "../ui/Crumbs";
+import { Icon } from "../ui/Icon";
+import { InlineCode } from "../ui/InlineCode";
 import { Menu, MenuItem } from "../ui/Menu";
-import { TaskStatusIcon } from "../ui/StatusIcon";
+import { StateLabel } from "../ui/StateLabel";
 import { useToast } from "../ui/Toast";
 import { saveMarkdown, slug } from "./download";
 
@@ -18,14 +21,14 @@ interface PageViewProps {
   onOpenBrainstorm: (id: number) => void;
 }
 
-const SECTIONS: { kind: PageItemKind; label: string; icon: IconName; tone: string }[] = [
-  { kind: "decision", label: "Decisions", icon: "check", tone: "text-st-done" },
-  { kind: "pitfall", label: "Pitfalls", icon: "alert", tone: "text-st-hold" },
-  { kind: "code", label: "Where it lives in the code", icon: "terminal", tone: "text-st-progress" },
-  { kind: "question", label: "Open questions", icon: "flag", tone: "text-accent-fg" },
+const SECTIONS: { kind: PageItemKind; label: string }[] = [
+  { kind: "decision", label: "Decided" },
+  { kind: "pitfall", label: "Watch out" },
+  { kind: "question", label: "Still open" },
+  { kind: "code", label: "In the code" },
 ];
 
-/** A knowledge page, as the agents keep it. Read-only for the human (export or delete). */
+/** A knowledge page, as the agents keep it. The human can export it, set it aside or delete it. */
 export const PageView = ({ pageId, agents, now, onBack, onOpenTask, onOpenBrainstorm }: PageViewProps) => {
   const toast = useToast();
   const [page, setPage] = useState<PageDetail | null>(null);
@@ -57,203 +60,195 @@ export const PageView = ({ pageId, agents, now, onBack, onOpenTask, onOpenBrains
 
   if (!page) {
     return (
-      <div className="flex flex-col gap-3 p-6">
+      <div className="page page-wide flex flex-col gap-3">
         <div className="skeleton h-4 w-40" />
         <div className="skeleton h-7 w-80" />
         <div className="skeleton h-40 w-full max-w-3xl" />
       </div>
     );
   }
-  const agentName = (id?: number) => (id != null ? agents.find((a) => a.id === id)?.name ?? "an agent" : "an agent");
+  const agentName = (id?: number) => (id != null ? (agents.find((a) => a.id === id)?.name ?? "an agent") : "an agent");
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="border-b border-line/[0.06] px-6 pb-4 pt-4">
-        <div className="flex items-center gap-3">
-          <nav className="flex min-w-0 items-center gap-2 text-sm">
-            <button type="button" onClick={onBack} className="text-fg-subtle transition-colors hover:text-fg">
-              Knowledge
+    <div className="page page-wide">
+      <Crumbs path={[{ label: "Memory", onOpen: onBack }, ...(page.workspace ? [{ label: page.workspace }] : [])]}>
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={() =>
+            saveMarkdown(pageMarkdownUrl(page.id), "", "copy")
+              .then(() => toast("Copied as Markdown", "success"))
+              .catch(onError)
+          }
+        >
+          <Icon name="copy" size={13} /> Copy Markdown
+        </button>
+        <button
+          type="button"
+          className="btn-icon"
+          aria-label="Download as Markdown"
+          title={`Download ${slug(page.title)}.md`}
+          onClick={() => saveMarkdown(pageMarkdownUrl(page.id), `${slug(page.title)}.md`).catch(onError)}
+        >
+          <Icon name="download" size={15} />
+        </button>
+        <Menu
+          align="right"
+          trigger={({ toggle }) => (
+            <button type="button" className="btn-icon" onClick={toggle} aria-label="More actions">
+              <Icon name="more" size={17} strokeWidth={2.5} />
             </button>
-            {page.workspace && (
-              <>
-                <Icon name="chevronRight" size={13} className="text-fg-faint" />
-                <span className="text-fg-subtle">{page.workspace}</span>
-              </>
-            )}
-          </nav>
-          <div className="ml-auto flex items-center gap-2">
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() =>
-                saveMarkdown(pageMarkdownUrl(page.id), "", "copy")
-                  .then(() => toast("Copied as Markdown", "success"))
-                  .catch(onError)
-              }
-            >
-              <Icon name="copy" size={13} /> Copy Markdown
-            </button>
-            <button
-              type="button"
-              className="btn-icon"
-              title={`Download ${slug(page.title)}.md`}
-              onClick={() => saveMarkdown(pageMarkdownUrl(page.id), `${slug(page.title)}.md`).catch(onError)}
-            >
-              <Icon name="download" size={15} />
-            </button>
-            <Menu
-              align="right"
-              trigger={({ toggle }) => (
-                <button type="button" className="btn-icon" onClick={toggle} aria-label="More actions">
-                  <Icon name="more" size={16} />
-                </button>
-              )}
-            >
-              {(close) => (
-                <MenuItem
-                  onSelect={async () => {
-                    close();
-                    if (!confirm(`Delete the page “${page.title}”? Agents may start it again.`)) return;
-                    try {
-                      await deletePage(page.id);
-                      toast("Page deleted", "success");
-                      onBack();
-                    } catch (err) {
-                      onError(err);
-                    }
-                  }}
-                >
-                  <span className="flex items-center gap-2 text-st-danger">
-                    <Icon name="trash" size={14} /> Delete page
-                  </span>
-                </MenuItem>
-              )}
-            </Menu>
-          </div>
-        </div>
-        <h1 className="mt-2 flex items-center gap-2 text-xl font-semibold tracking-tight">
-          <Icon name="book" size={18} className="text-accent-fg" />
-          {page.title}
-        </h1>
-        <p className="mt-1 text-2xs text-fg-faint">
-          updated by {agentName(page.updatedByAgentId)} {timeAgo(page.updatedAt, now)}
-          {page.updatedByTaskId != null && (
+          )}
+        >
+          {(close) => (
             <>
-              {" "}
-              ·{" "}
-              <button type="button" className="hover:text-fg-muted hover:underline" onClick={() => onOpenTask(page.updatedByTaskId!)}>
-                finishing #{page.updatedByTaskId}
-              </button>
+              <MenuItem
+                onSelect={async () => {
+                  close();
+                  try {
+                    const { outdated } = await setPageOutdated(page.id, !page.outdated);
+                    setPage({ ...page, outdated });
+                    toast(outdated ? "Set aside: agents no longer get it" : "Current again", "success");
+                  } catch (err) {
+                    onError(err);
+                  }
+                }}
+              >
+                <Icon name={page.outdated ? "check" : "clock"} size={14} /> {page.outdated ? "Mark as current" : "Mark as outdated"}
+              </MenuItem>
+              <MenuItem
+                onSelect={async () => {
+                  close();
+                  if (!confirm(`Delete the page “${page.title}”? Agents may start it again.`)) return;
+                  try {
+                    await deletePage(page.id);
+                    toast("Page deleted", "success");
+                    onBack();
+                  } catch (err) {
+                    onError(err);
+                  }
+                }}
+              >
+                <span className="flex items-center gap-2 text-st-danger">
+                  <Icon name="trash" size={14} /> Delete page
+                </span>
+              </MenuItem>
             </>
-          )}{" "}
-          · written by agents — ask one to change it
+          )}
+        </Menu>
+      </Crumbs>
+      {page.outdated && <StateLabel tone="text-st-hold">Outdated: kept as history, agents don't get it</StateLabel>}
+      <h1 className="page-title mt-1">{page.title}</h1>
+      {page.what && (
+        <p className="lead mt-3">
+          <InlineCode text={page.what} />
         </p>
-      </header>
+      )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <article className="scroll-thin min-h-0 overflow-y-auto border-line/[0.06] px-6 py-5 lg:border-r">
-          <div className="max-w-2xl">
-            {page.what && <p className="mb-5 text-[15px] leading-relaxed text-fg">{page.what}</p>}
-            {page.how && (
-              <section className="mb-6">
-                <h2 className="panel-title mb-2">How it works</h2>
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg-muted">{page.how}</p>
+      <div className="mt-10 grid gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,1fr)_288px]">
+        <article className="min-w-0">
+          {page.how && (
+            <section className="mb-11 max-w-[68ch]">
+              <h2 className="mb-2 font-semibold">How it works</h2>
+              <div className="whitespace-pre-wrap break-words text-fg-muted">
+                <InlineCode text={page.how} />
+              </div>
+            </section>
+          )}
+          {SECTIONS.map((section) => {
+            const items = page.itemList.filter((i) => i.kind === section.kind);
+            if (!items.length) return null;
+            return (
+              <section key={section.kind} className="mb-11">
+                <h2 className="mb-1 font-semibold">{section.label}</h2>
+                <ul>
+                  {items
+                    .sort((a, b) => Number(a.resolved) - Number(b.resolved))
+                    .map((item) => (
+                      <Item key={item.id} item={item} onOpenTask={onOpenTask} onOpenBrainstorm={onOpenBrainstorm} />
+                    ))}
+                </ul>
               </section>
-            )}
-            {SECTIONS.map((section) => {
-              const items = page.itemList.filter((i) => i.kind === section.kind);
-              if (!items.length) return null;
-              return (
-                <section key={section.kind} className="mb-6">
-                  <h2 className={`mb-2 flex items-center gap-1.5 text-xs font-semibold ${section.tone}`}>
-                    <Icon name={section.icon} size={13} />
-                    {section.label}
-                  </h2>
-                  <ul className="flex flex-col gap-1.5">
-                    {items
-                      .sort((a, b) => Number(a.resolved) - Number(b.resolved))
-                      .map((item) => (
-                        <Item key={item.id} item={item} code={section.kind === "code"} onOpenTask={onOpenTask} onOpenBrainstorm={onOpenBrainstorm} />
-                      ))}
-                  </ul>
-                </section>
-              );
-            })}
-            {!page.what && !page.how && page.itemList.length === 0 && <p className="text-sm text-fg-subtle">This page is empty.</p>}
-          </div>
+            );
+          })}
+          {!page.what && !page.how && page.itemList.length === 0 && <p className="text-fg-muted">This page is empty.</p>}
         </article>
 
-        <aside className="scroll-thin min-h-0 overflow-y-auto px-6 py-5">
-          <h2 className="panel-title mb-3">Shaped by</h2>
-          {page.taskList.length === 0 ? (
-            <p className="text-sm text-fg-subtle">No task yet.</p>
-          ) : (
-            <ul className="flex flex-col gap-1.5">
-              {page.taskList.map((t) => (
-                <li key={t.id}>
-                  <button
-                    type="button"
-                    onClick={() => onOpenTask(t.id)}
-                    className="flex w-full items-center gap-2 rounded-lg border border-line/[0.07] bg-surface/60 px-3 py-2 text-left text-sm transition-colors hover:border-line/[0.14] hover:bg-surface-2"
-                  >
-                    <TaskStatusIcon status={t.status} size={13} />
-                    <span className="min-w-0 flex-1 truncate">{t.title}</span>
-                    <span className="text-2xs text-fg-faint">#{t.id}</span>
-                  </button>
+        <aside className="flex min-w-0 flex-col gap-9">
+          <section>
+            <h2 className="panel-title mb-1.5">Where it comes from</h2>
+            {page.taskList.length === 0 && <p className="text-sm text-fg-subtle">No task yet.</p>}
+            {page.taskList.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => onOpenTask(t.id)}
+                className="block w-full py-1 text-left text-sm text-fg-muted transition-colors hover:text-fg"
+              >
+                {t.title}
+              </button>
+            ))}
+          </section>
+          <details>
+            <summary className="cursor-pointer text-sm font-medium text-fg-subtle transition-colors hover:text-fg">
+              History, updated {timeAgo(page.updatedAt, now)}
+            </summary>
+            <ol className="mt-3 flex flex-col gap-3">
+              {page.revisions.map((r) => (
+                <li key={r.id} className="text-sm text-fg-muted">
+                  {r.change}
+                  <span className="block text-xs text-fg-subtle">
+                    {r.agentId != null ? agentName(r.agentId) : "you"}, {timeAgo(r.createdAt, now)}
+                    {r.taskId != null && `, task #${r.taskId}`}
+                  </span>
                 </li>
               ))}
-            </ul>
-          )}
-          <h2 className="panel-title mb-3 mt-7">History</h2>
-          <ol className="flex flex-col gap-2">
-            {page.revisions.map((r) => (
-              <li key={r.id} className="text-xs text-fg-subtle">
-                <span className="text-fg-muted">{r.change}</span>
-                <span className="block text-2xs text-fg-faint">
-                  {agentName(r.agentId)} · {timeAgo(r.createdAt, now)}
-                  {r.taskId != null && ` · task #${r.taskId}`}
-                </span>
-              </li>
-            ))}
-          </ol>
+            </ol>
+          </details>
         </aside>
       </div>
     </div>
   );
 };
 
+/** A choice reads as a title with its why under it; the rest as one text. */
 const Item = ({
   item,
-  code,
   onOpenTask,
   onOpenBrainstorm,
 }: {
   item: PageItem;
-  code: boolean;
   onOpenTask: (id: number) => void;
   onOpenBrainstorm: (id: number) => void;
-}) => (
-  <li
-    className={`flex items-start gap-2 rounded-lg border border-line/[0.07] px-3 py-2 text-sm ${
-      item.resolved ? "text-fg-faint" : "bg-surface/60 text-fg-muted"
-    }`}
-  >
-    <span className={`min-w-0 flex-1 whitespace-pre-wrap ${code ? "font-mono text-xs" : ""} ${item.resolved ? "line-through" : ""}`}>
-      {item.text}
-    </span>
-    {item.resolved && <span className="shrink-0 text-2xs">closed</span>}
-    <span className="flex shrink-0 items-center gap-1 text-2xs text-fg-faint">
-      {item.taskId != null && (
-        <button type="button" className="hover:text-fg-muted hover:underline" onClick={() => onOpenTask(item.taskId!)}>
-          #{item.taskId}
-        </button>
+}) => {
+  const { choice, why } = item.kind === "decision" ? splitDecision(item.text) : { choice: item.text, why: undefined };
+  return (
+    <li
+      className={`grid gap-x-6 gap-y-0.5 border-b border-line/[0.08] py-3.5 md:grid-cols-[minmax(0,1fr)_auto] ${item.resolved ? "text-fg-subtle" : ""}`}
+    >
+      <span
+        className={`max-w-[70ch] whitespace-pre-wrap break-words ${item.kind === "code" ? "font-mono text-xs leading-6 text-fg-muted" : item.kind === "decision" && !item.resolved ? "font-medium" : ""}`}
+      >
+        <InlineCode text={choice} />
+        {item.resolved && " (closed)"}
+      </span>
+      <span className="flex items-start gap-3 text-xs text-fg-subtle md:pt-0.5">
+        {item.taskId != null && (
+          <button type="button" className="hover:text-fg hover:underline" onClick={() => onOpenTask(item.taskId!)}>
+            from #{item.taskId}
+          </button>
+        )}
+        {item.brainstormId != null && (
+          <button type="button" className="hover:text-fg hover:underline" onClick={() => onOpenBrainstorm(item.brainstormId!)}>
+            from a discussion
+          </button>
+        )}
+      </span>
+      {why && (
+        <span className="max-w-[68ch] whitespace-pre-wrap break-words text-fg-muted md:col-start-1">
+          <InlineCode text={why} />
+        </span>
       )}
-      {item.brainstormId != null && (
-        <button type="button" className="inline-flex items-center gap-0.5 hover:text-fg-muted" onClick={() => onOpenBrainstorm(item.brainstormId!)}>
-          <Icon name="brain" size={10} />
-          {item.brainstormId}
-        </button>
-      )}
-    </span>
-  </li>
-);
+    </li>
+  );
+};

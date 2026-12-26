@@ -134,7 +134,7 @@ def _handle(client: str, event: str, payload: dict, db: Session) -> dict:
     elif event == "UserPromptSubmit":
         prompt = str(payload.get("prompt") or "").strip()
         hint = None
-        if prompt:
+        if prompt and not prompt.startswith(plan_service.AUTOMATIC_PROMPTS):
             # outside an open task the request continues the brainstorm the human opened, if any;
             # one it leaves (idle for hours) should be distilled
             previous = brainstorm_service.current(db, agent)

@@ -30,15 +30,16 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
   return (
     <ToastContext.Provider value={push}>
       {children}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-[340px] flex-col gap-2" aria-live="polite">
+      <div
+        className="pointer-events-none fixed bottom-20 right-4 z-[60] flex w-[340px] max-w-[calc(100vw-32px)] md:bottom-4 flex-col gap-2"
+        aria-live="polite"
+      >
         {items.map((t) => (
           <div
             key={t.id}
             className="pointer-events-auto flex animate-fade-in items-start gap-2.5 rounded-xl border border-line/10 bg-surface-2 px-3.5 py-3 text-sm shadow-pop"
           >
-            <span
-              className={`mt-0.5 ${t.tone === "error" ? "text-st-danger" : t.tone === "success" ? "text-st-done" : "text-accent-fg"}`}
-            >
+            <span className={`mt-0.5 ${t.tone === "error" ? "text-st-danger" : t.tone === "success" ? "text-st-done" : "text-accent-fg"}`}>
               <Icon name={t.tone === "error" ? "alert" : t.tone === "success" ? "check" : "sparkle"} size={15} />
             </span>
             <span className="min-w-0 flex-1 text-fg">{t.text}</span>

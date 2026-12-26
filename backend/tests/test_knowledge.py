@@ -71,3 +71,43 @@ async def test_pages_grow_with_the_work_and_reach_the_next_agent(client):
     assert [p["id"] for p in client.get(f"/api/tasks/{second}/pages").json()] == [page_id]
     assert client.delete(f"/api/knowledge/{page_id}").status_code == 204
     assert client.get(f"/api/knowledge/{page_id}").status_code == 404
+
+
+async def test_an_outdated_page_is_kept_but_not_given_to_agents(client):
+    hook(client, "SessionStart", source="startup")
+    async with Client(mcp) as session:
+        async def call(tool, **args):
+            return text(await session.call_tool(tool, {"agent_key": "sess", **args}))
+
+        await call("start_task", title="Invoice numbering", force=True)
+        created = await call("update_page", title="Invoice numbering", what="How invoices get their number.",
+                             add=[{"kind": "decision", "text": "one sequence per year: the law asks for it"}])
+        page_id = int(created.split("PAGE #")[1].split()[0])
+        workspace = client.get(f"/api/knowledge/{page_id}").json()["workspace"]
+
+        def known() -> tuple[str, list[str]]:
+            decisions = client.get("/api/decisions", params={"workspace": workspace}).json()
+            return client.get("/api/project", params={"workspace": workspace}).json()["map"], [d["text"] for d in decisions]
+
+        project_map, decisions = known()
+        assert f"p{page_id} " in project_map and decisions == ["one sequence per year: the law asks for it"]
+
+        assert "marked outdated" in await call("update_page", page_id=page_id, outdated=True)
+        project_map, decisions = known()
+        assert "Invoice numbering  ~" not in project_map and "one sequence" not in project_map and decisions == []
+        assert "OUTDATED" in await call("open_item", ref=f"p{page_id}")
+        assert "(outdated)" in await call("search", query="invoice", kind="pages")
+
+        # the human can bring it back
+        assert client.patch(f"/api/knowledge/{page_id}", json={"outdated": False}).json()["outdated"] is False
+        assert known()[1]
+
+
+def test_decisions_come_from_pages_threads_and_brainstorms(client):
+    thread = client.post("/api/threads", json={"title": "Checkout", "workspace": "shop"}).json()
+    client.post(f"/api/threads/{thread['id']}/notes", json={"kind": "decision", "text": "Pay on delivery: few cards"})
+    client.post(f"/api/threads/{thread['id']}/notes", json={"kind": "question", "text": "Refunds?"})
+    found = client.get("/api/decisions", params={"workspace": "shop"}).json()
+    assert [(d["source"], d["source_id"], d["text"]) for d in found] == [
+        ("thread", thread["id"], "Pay on delivery: few cards")]
+    assert client.get("/api/decisions", params={"workspace": "other"}).json() == []

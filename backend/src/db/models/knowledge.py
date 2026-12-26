@@ -19,6 +19,7 @@ class KnowledgePage(Base):
         workspace (str | None): Repository it belongs to.
         what (str | None): What it is, in a few lines.
         how (str | None): How it works now.
+        outdated (bool): No longer holds (replaced or removed): kept, but not given to agents.
         created_at (datetime): Creation time.
         updated_at (datetime): Last revision.
         updated_by_agent_id (int | None): Agent of the last revision.
@@ -31,6 +32,7 @@ class KnowledgePage(Base):
     workspace = Column(String(255), nullable=True, index=True)
     what = Column(Text, nullable=True)
     how = Column(Text, nullable=True)
+    outdated = Column(Boolean, nullable=False, default=False, server_default=sa_false())
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     # no foreign keys to agents/tasks: revisions keep the history, and pages outlive both

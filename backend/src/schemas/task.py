@@ -73,6 +73,8 @@ class TaskCard(TaskOut):
     activities_total: int = 0
     activities_done: int = 0
     current_activity: Optional[str] = None
+    blocked_activity_id: Optional[int] = None  # the first one waiting on something
+    blocked_activity: Optional[str] = None
     agent_ids: List[int] = Field(default_factory=list)
     labels: List[LabelOut] = Field(default_factory=list)
     elapsed_seconds: int = 0

@@ -4,10 +4,12 @@ interface MenuProps {
   trigger: (props: { open: boolean; toggle: () => void }) => ReactNode;
   children: (close: () => void) => ReactNode;
   align?: "left" | "right";
+  /** Opens above the trigger: for the bottom of the screen. */
+  up?: boolean;
 }
 
 /** Minimal popover menu: closes on outside click and Escape. */
-export const Menu = ({ trigger, children, align = "left" }: MenuProps) => {
+export const Menu = ({ trigger, children, align = "left", up = false }: MenuProps) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -29,7 +31,7 @@ export const Menu = ({ trigger, children, align = "left" }: MenuProps) => {
       {open && (
         <div
           role="menu"
-          className={`absolute top-full z-40 mt-1 min-w-[180px] animate-scale-in rounded-xl border border-line/10 bg-surface-2 p-1 shadow-pop ${
+          className={`absolute z-40 ${up ? "bottom-full mb-1" : "top-full mt-1"} max-w-[calc(100vw-24px)] min-w-[180px] animate-scale-in rounded-xl border border-line/10 bg-surface-2 p-1 shadow-pop ${
             align === "right" ? "right-0" : "left-0"
           }`}
         >
@@ -40,15 +42,7 @@ export const Menu = ({ trigger, children, align = "left" }: MenuProps) => {
   );
 };
 
-export const MenuItem = ({
-  onSelect,
-  children,
-  active = false,
-}: {
-  onSelect: () => void;
-  children: ReactNode;
-  active?: boolean;
-}) => (
+export const MenuItem = ({ onSelect, children, active = false }: { onSelect: () => void; children: ReactNode; active?: boolean }) => (
   <button
     type="button"
     role="menuitem"

@@ -567,17 +567,19 @@ class NewPageItem(BaseModel):
 @lineo_tool
 def update_page(agent_key: str, page_id: int | None = None, title: str | None = None, what: str | None = None,
                 how: str | None = None, add: list[NewPageItem] | None = None, resolve: list[int] | None = None,
-                remove: list[int] | None = None, change: str | None = None, brainstorm_id: int | None = None) -> str:
+                remove: list[int] | None = None, change: str | None = None, brainstorm_id: int | None = None,
+                outdated: bool | None = None) -> str:
     """Keep a knowledge page current — usually when you finish a task (Lineo proposes the related pages).
     Change ONLY what changed: `what` (what it is) / `how` (how it works now) rewrite those parts; `add`
     decisions (with their why), pitfalls, code pointers, open questions; `resolve` closes items (answered
     questions, fixed pitfalls), `remove` deletes wrong ones (ids from open_item). No page_id + a `title`
-    starts a page for a new topic. Items are sourced to your task (and `brainstorm_id` if from a discussion)."""
+    starts a page for a new topic; outdated=True sets aside one that no longer holds. Items are sourced to your task (and `brainstorm_id` if from a discussion)."""
 
     def op(db: Session) -> str:
         agent = plan_service.require_agent(db, agent_key)
         page, added, changes = knowledge_service.update_page(db, agent, page_id, title, what, how,
-                                                             [a.model_dump() for a in add or []], resolve, remove, change, brainstorm_id)
+                                                             [a.model_dump() for a in add or []], resolve, remove, change, brainstorm_id,
+                                                             outdated)
         if added:
             changes.append(_ids(added))
         return _with_notice(db, agent, _changed(f"PAGE #{page.id} {page.title}", changes))

@@ -25,6 +25,8 @@ Only agents write pages. When an agent calls `finish_task`, Lineo says which pag
 - `add=[…]` adds decisions (with their why), pitfalls, code pointers and open questions — each sourced to the task (and to a brainstorm when it came from a discussion);
 - `resolve=[…]` closes answered questions or fixed pitfalls, `remove=[…]` deletes wrong items.
 
+- `outdated=true` sets aside a page whose topic is gone or has moved to another page. It stays readable as history, but the project map and the suggestions leave it out; `outdated=false` brings it back.
+
 Every call is a revision: the page keeps its history (who, from which task, what changed).
 
 ## Read by agents, when they start
@@ -33,7 +35,7 @@ An agent starting or joining a task gets the essentials of the related pages —
 
 ## In the UI
 
-**Knowledge** in the sidebar lists the pages (search by topic); a page shows its sections with the task or brainstorm each item comes from, the tasks that shaped it and its history. A task shows the pages it updated. Pages are read-only for you — ask an agent to change one — but you can delete them.
+**Memory** in the sidebar has four tabs: **Pages**, **Decisions** (every decision of the workspace, with its why and where it was taken), **Discussions** ([brainstorms](/concepts/brainstorms)) and **What agents see** (the [project map](/concepts/memory#the-project-map)). A page shows its sections with the task or brainstorm each item comes from, the tasks that shaped it and its history. A task shows the pages it updated. Pages are read-only for you — ask an agent to change one — but you can mark them as outdated or delete them.
 
 ## Markdown
 

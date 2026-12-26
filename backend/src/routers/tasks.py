@@ -46,11 +46,14 @@ def _cards(db: Session, tasks: list[Task]) -> list[TaskCard]:
     for task in tasks:
         own = [a for a in activities if a.task_id == task.id]
         current = next((a for a in own if a.status == "in_progress"), None)
+        blocked = next((a for a in own if a.status == "blocked"), None)
         cards.append(TaskCard(
             **TaskOut.model_validate(task).model_dump(),
             activities_total=len(own),
             activities_done=sum(1 for a in own if a.status == "done"),
             current_activity=current.title if current else None,
+            blocked_activity_id=blocked.id if blocked else None,
+            blocked_activity=blocked.title if blocked else None,
             agent_ids=[a.id for a in agents if a.task_id == task.id],
             labels=[LabelOut.model_validate(label) for label in labels.get(task.id, [])],
             elapsed_seconds=round(timing.get(task.id, {}).get("elapsed", 0)),

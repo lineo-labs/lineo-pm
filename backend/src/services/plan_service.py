@@ -1100,6 +1100,8 @@ TRANSCRIPT_KINDS = {"thinking": "thinking", "text": "said"}
 MAX_TRANSCRIPT_TEXT = 8000
 # the agent's side of the session conversation, with the human's requests
 CONVERSATION_TYPES = ("prompt", "said", "thinking")
+# what the client itself sends as a prompt (a background command that ended, …): not the human's words
+AUTOMATIC_PROMPTS = ("<task-notification", "<system-reminder")
 
 
 def _entry_time(raw) -> datetime | None:
@@ -1474,7 +1476,10 @@ def conversation(
     query = db.query(AgentEvent).filter(AgentEvent.task_id == task_id, AgentEvent.type.in_(types))
     if activity_id is not None:
         query = query.filter(AgentEvent.activity_id == activity_id)
-    return query.order_by(AgentEvent.ts.asc(), AgentEvent.id.asc()).all()
+    events = query.order_by(AgentEvent.ts.asc(), AgentEvent.id.asc()).all()
+    # stored before the hook learned to skip them
+    return [e for e in events
+            if e.type != "prompt" or not str((e.payload or {}).get("prompt") or "").startswith(AUTOMATIC_PROMPTS)]
 
 
 def conversation_text(event: AgentEvent) -> str:

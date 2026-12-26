@@ -67,6 +67,8 @@ All endpoints are under `/api`. Interactive docs (OpenAPI) are at `http://localh
 | `GET` | `/knowledge/{id}` | A page with its items (`item_list`), revisions and the tasks that shaped it |
 | `GET` | `/knowledge/{id}/markdown` | The page as Markdown |
 | `GET` | `/knowledge/export.md?workspace=` | Every page of the workspace in one Markdown document |
+| `PATCH` | `/knowledge/{id}` | `{"outdated": true}` sets a page aside, `false` makes it current again |
+| `GET` | `/decisions?workspace=` | Every decision on threads, pages and brainstorms, newest first |
 | `DELETE` | `/knowledge/{id}` | Delete a page (agents write pages; the human can remove one) |
 | `GET` | `/tasks/{id}/pages` | The pages a task created or updated |
 | `GET` | `/tasks/{id}/messages` | Messages |
