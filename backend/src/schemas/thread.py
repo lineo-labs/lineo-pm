@@ -23,6 +23,7 @@ class ThreadUpdate(BaseModel):
     goal: Optional[str] = None
     status: Optional[ThreadStatus] = None
     summary: Optional[str] = None
+    missing: Optional[str] = None
 
 
 class ThreadNoteCreate(BaseModel):
@@ -90,6 +91,7 @@ class ThreadOut(BaseModel):
     status: str
     workspace: Optional[str] = None
     summary: Optional[str] = None
+    missing: Optional[str] = None
     summary_updated_at: Optional[datetime] = None
     summary_by_agent_id: Optional[int] = None
     created_by_agent_id: Optional[int] = None

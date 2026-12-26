@@ -515,9 +515,11 @@ def start_thread(agent_key: str, title: str, goal: str | None = None, task_ids: 
 @lineo_tool
 def update_thread(agent_key: str, thread_id: int | None = None, summary: str | None = None,
                   goal: str | None = None, status: str | None = None, title: str | None = None,
-                  notes: list[NewThreadNote] | None = None, planned: list[NewActivity] | None = None) -> str:
+                  notes: list[NewThreadNote] | None = None, planned: list[NewActivity] | None = None,
+                  missing: str | None = None) -> str:
     """Keep a thread current (the one of your task by default): `summary` is "where we are" — what the line
-    has done and decided, what is missing; write it when you finish one of its tasks. `notes` adds open
+    has done and decided; `missing` what is left, most important first ('' when nothing is): new sessions see it
+    in the map. Write both when you finish one of its tasks. `notes` adds open
     questions or decisions, `planned` tasks still to do at the end of the line; `status`: active, paused,
     done, dropped."""
 
@@ -528,7 +530,7 @@ def update_thread(agent_key: str, thread_id: int | None = None, summary: str | N
         if target is None:
             raise plan_service.PlanError("Your task is not on a thread: pass thread_id")
         thread = thread_service.get(db, target)
-        fields = {k: v for k, v in (("summary", summary), ("goal", goal), ("status", status), ("title", title))
+        fields = {k: v for k, v in (("summary", summary), ("missing", missing), ("goal", goal), ("status", status), ("title", title))
                   if v is not None}
         for note in notes or []:
             thread_service.add_note(db, thread, note.kind, note.text, agent, commit=False)

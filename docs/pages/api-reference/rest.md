@@ -54,7 +54,7 @@ All endpoints are under `/api`. Interactive docs (OpenAPI) are at `http://localh
 | `GET` | `/threads/{id}` | Detail: tasks as board cards (in line order), notes, `fed_by` brainstorms and their questions/decisions (`fed_notes`) |
 | `GET` | `/threads/{id}/text` | The thread as agents see it |
 | `GET` | `/threads/{id}/pages` | The knowledge pages its tasks created or updated |
-| `PATCH` | `/threads/{id}` | `title`, `goal`, `status` (active · paused · done · dropped), `summary` |
+| `PATCH` | `/threads/{id}` | `title`, `goal`, `status` (active · paused · done · dropped), `summary`, `missing` |
 | `DELETE` | `/threads/{id}` | Delete (its tasks stay on the board) |
 | `POST` | `/threads/{id}/tasks` | `{task_id}` puts an existing task on the line, `{title, description?}` plans a new one |
 | `DELETE` | `/threads/{id}/tasks/{task_id}` | Take a task off the line |

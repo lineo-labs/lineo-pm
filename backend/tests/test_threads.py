@@ -43,7 +43,7 @@ async def test_an_agent_works_along_a_thread(client):
         assert "Goal: a new agent finds the why of past work" in joined and "← this task" in joined
 
         finished = await call("finish_task", summary="pages compiled on finish", force=True)
-        assert f"update_thread(thread_id={thread_id}, summary=" in finished
+        assert f"update_thread(thread_id={thread_id}, summary=…, missing=…)" in finished
         updated = await call("update_thread", thread_id=thread_id, summary="Conversation and pages done; export missing",
                              notes=[{"kind": "question", "text": "Markdown or HTML export?"},
                                     {"kind": "decision", "text": "pages are compiled by the finishing agent"}])
@@ -57,6 +57,14 @@ async def test_an_agent_works_along_a_thread(client):
         assert "is off any thread" in await call("update_task", thread_id=0)
         assert "← this task" in await call("update_task", thread_id=thread_id)
         assert "planned #" in await call("update_thread", thread_id=thread_id, planned=[{"title": "Search in pages"}])
+
+        # what is missing has its own place, and the map shows it instead of the summary
+        assert "missing saved" in await call("update_thread", thread_id=thread_id, missing="Export, then search")
+        assert "Missing: Export, then search" in await call("open_item", ref=f"th{thread_id}")
+        line = next(x for x in client.get("/api/map?workspace=repo").text.splitlines() if x.startswith(f"  th{thread_id} "))
+        assert "missing: Export, then search" in line and "Conversation and pages done" not in line
+        await call("update_thread", thread_id=thread_id, missing="")
+        assert "Conversation and pages done" in client.get("/api/map?workspace=repo").text
 
         listed = await call("search", kind="threads")
         assert f"#{thread_id} Lineo as a memory — active, 2 done · 0 now · 3 planned" in listed

@@ -225,6 +225,14 @@ export const ThreadView = ({ threadId, boardTasks, agents, now, onBack, onOpenTa
               placeholder="Nothing yet — agents write it when they finish a task of the thread."
               onSave={(summary) => apply(() => updateThread(thread.id, { summary: summary || null }), "Saved")}
             />
+            <h2 className="panel-title mb-2 mt-4">What is missing</h2>
+            <InlineEdit
+              value={thread.missing ?? ""}
+              multiline
+              className="text-sm text-fg-muted"
+              placeholder="What is left to do, most important first — new sessions see it in the project map."
+              onSave={(missing) => apply(() => updateThread(thread.id, { missing: missing || null }), "Saved")}
+            />
           </div>
 
           <h2 className="panel-title mb-3">The line</h2>

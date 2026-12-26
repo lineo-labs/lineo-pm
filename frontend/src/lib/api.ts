@@ -308,6 +308,7 @@ const toThread = (d: any): Thread => ({
   status: d.status,
   workspace: opt(d.workspace),
   summary: opt(d.summary),
+  missing: opt(d.missing),
   summaryUpdatedAt: utc(d.summary_updated_at),
   summaryByAgentId: opt(d.summary_by_agent_id),
   createdByAgentId: opt(d.created_by_agent_id),
@@ -349,7 +350,7 @@ export const createThread = async (payload: { title: string; goal?: string; work
   toThreadDetail(await post("/threads", payload));
 export const updateThread = async (
   id: number,
-  changes: { title?: string; goal?: string | null; status?: ThreadStatus; summary?: string | null },
+  changes: { title?: string; goal?: string | null; status?: ThreadStatus; summary?: string | null; missing?: string | null },
 ) => toThreadDetail(await request(`/threads/${id}`, { method: "PATCH", body: JSON.stringify(changes) }));
 export const deleteThread = (id: number) => request<void>(`/threads/${id}`, { method: "DELETE" });
 export const addThreadTask = async (id: number, taskId: number) =>

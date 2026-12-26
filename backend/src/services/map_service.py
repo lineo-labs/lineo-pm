@@ -139,7 +139,8 @@ def _threads(db: Session, workspace: str | None) -> _Section:
     for thread in threads[:4]:
         tasks = stops.get(thread.id, [])
         done = sum(1 for t in tasks if t.status == "done")
-        where = _short(thread.summary or thread.goal, 140)
+        # what is left tells a new session more than what was done
+        where = f"missing: {_short(thread.missing, 180)}" if thread.missing else _short(thread.summary or thread.goal, 140)
         lines.append(f"  th{thread.id} {_short(thread.title, 80)} — {done}/{len(tasks)} tasks done"
                      f"{': ' + where if where else ''}  {_cost(thread_service.render(db, thread))}")
     return _Section("LINES OF WORK", lines, "search(kind='threads')", len(threads))

@@ -39,7 +39,7 @@ def _out(db: Session, threads: list[Thread]) -> list[ThreadOut]:
     tokens = usage_service.thread_totals(db, ids)
     return [
         ThreadOut(
-            id=t.id, title=t.title, goal=t.goal, status=t.status, workspace=t.workspace, summary=t.summary,
+            id=t.id, title=t.title, goal=t.goal, status=t.status, workspace=t.workspace, summary=t.summary, missing=t.missing,
             summary_updated_at=t.summary_updated_at, summary_by_agent_id=t.summary_by_agent_id,
             created_by_agent_id=t.created_by_agent_id, created_at=t.created_at, updated_at=t.updated_at,
             stops=[ThreadStop(id=s.id, title=s.title, status=s.status) for s in line.get(t.id, [])],
@@ -91,7 +91,7 @@ def thread_text(thread_id: int, db: Session = Depends(get_db)):
 
 @router.patch("/threads/{thread_id}", response_model=ThreadDetail)
 def update_thread(thread_id: int, payload: ThreadUpdate, db: Session = Depends(get_db)):
-    """Rename, change the goal, the status or the summary ("where we are")."""
+    """Rename, change the goal, the status, the summary ("where we are") or what is missing."""
     thread = thread_service.update(db, thread_service.get(db, thread_id), payload.model_dump(exclude_unset=True))
     return _detail(db, thread)
 

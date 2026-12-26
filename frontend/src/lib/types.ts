@@ -189,6 +189,8 @@ export interface Thread {
   status: ThreadStatus;
   workspace?: string;
   summary?: string;
+  /** What is still missing, most important first. */
+  missing?: string;
   summaryUpdatedAt?: Date;
   summaryByAgentId?: number;
   createdByAgentId?: number;

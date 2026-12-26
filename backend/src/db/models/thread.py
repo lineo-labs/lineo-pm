@@ -23,8 +23,9 @@ class Thread(Base):
         goal (str | None): What "finished" means.
         status (str): One of `THREAD_STATUSES`.
         workspace (str | None): Repository it belongs to.
-        summary (str | None): Where we are: what was done and decided, what is missing.
-        summary_updated_at (datetime | None): When the summary last changed.
+        summary (str | None): Where we are: what was done and decided.
+        missing (str | None): What is still missing, most important first (the map shows it).
+        summary_updated_at (datetime | None): When the summary or what is missing last changed.
         summary_by_agent_id (int | None): Agent that wrote it (None for the human).
         created_by_agent_id (int | None): Agent that opened it (None for the human).
         created_at (datetime): Creation time.
@@ -38,6 +39,7 @@ class Thread(Base):
     status = Column(String(16), nullable=False, default="active")
     workspace = Column(String(255), nullable=True, index=True)
     summary = Column(Text, nullable=True)
+    missing = Column(Text, nullable=True)
     summary_updated_at = Column(DateTime, nullable=True)
     # no foreign keys to agents: agents point to tasks that point to threads, keys back would make a cycle
     summary_by_agent_id = Column(Integer, nullable=True)

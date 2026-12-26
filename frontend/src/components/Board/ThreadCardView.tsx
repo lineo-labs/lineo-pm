@@ -47,7 +47,8 @@ export const ThreadCardView = ({
   const members = [...new Set(tasks.flatMap((t) => t.agentIds))].map((id) => agents.get(id)).filter((a): a is Agent => !!a);
   const live = members.filter((a) => isLive(a, now));
   const workSeconds = tasks.reduce((sum, t) => sum + t.workSeconds, 0);
-  const where = thread.summary ?? thread.goal;
+  // what is left says more than what was done
+  const where = thread.missing ? `Missing: ${thread.missing}` : thread.summary ?? thread.goal;
 
   return (
     <article

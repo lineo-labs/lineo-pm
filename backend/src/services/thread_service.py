@@ -67,8 +67,8 @@ def create(db: Session, title: str, goal: str | None = None, workspace: str | No
 
 
 def update(db: Session, thread: Thread, fields: dict, agent: Agent | None = None) -> Thread:
-    """Edit title, goal, status or the summary ("where we are")."""
-    unknown = set(fields) - {"title", "goal", "status", "summary"}
+    """Edit title, goal, status, the summary ("where we are") or what is missing."""
+    unknown = set(fields) - {"title", "goal", "status", "summary", "missing"}
     if unknown:
         raise PlanError(f"Unknown fields: {', '.join(sorted(unknown))}")
     if "status" in fields and fields["status"] not in THREAD_STATUSES:
@@ -78,10 +78,10 @@ def update(db: Session, thread: Thread, fields: dict, agent: Agent | None = None
         if not title:
             raise PlanError("A thread needs a title")
         thread.title = title
-    for key in ("goal", "summary"):
+    for key in ("goal", "summary", "missing"):
         if key in fields:
             setattr(thread, key, (fields[key] or "").strip() or None)
-    if "summary" in fields:
+    if "summary" in fields or "missing" in fields:
         thread.summary_updated_at = datetime.utcnow()
         thread.summary_by_agent_id = agent.id if agent else None
     if "status" in fields:
@@ -316,6 +316,8 @@ def render(db: Session, thread: Thread, current_task_id: int | None = None) -> s
     if thread.goal:
         lines.append(f"Goal: {thread.goal}")
     lines.append(f"Where we are: {thread.summary}" if thread.summary else "Where we are: (no summary yet)")
+    if thread.missing:
+        lines.append(f"Missing: {thread.missing}")
     tasks = tasks_of(db, thread.id)
     lines.append("The line:" if tasks else "The line: no tasks yet.")
     lines += [f"  {_stop_line(t, current_task_id)}" for t in tasks]
@@ -355,9 +357,9 @@ def finish_reminder(db: Session, task: Task) -> str | None:
     thread = db.get(Thread, task.thread_id)
     if thread is None:
         return None
-    return (f"This task is a stop on thread #{thread.id} '{thread.title}'. Bring its summary up to date: "
-            f"update_thread(thread_id={thread.id}, summary=…) — where the line is now, what was decided, what is "
-            "missing. Add open questions or decisions that came up (questions / decisions).")
+    return (f"This task is a stop on thread #{thread.id} '{thread.title}'. Bring it up to date: "
+            f"update_thread(thread_id={thread.id}, summary=…, missing=…) — summary: where the line is now, what was "
+            "decided; missing: what is left, most important first (new sessions see it in the map). Add open questions or decisions that came up (questions / decisions).")
 
 
 def suggestion(db: Session, task: Task) -> str | None:
