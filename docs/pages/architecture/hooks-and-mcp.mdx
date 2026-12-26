@@ -46,8 +46,12 @@ What a hook answer puts into the agent's context, and every MCP tool's arguments
 
 1. reads the hook JSON from stdin;
 2. adds `workspace` (git root), `branch` and, on `PostToolUse` / `Stop` / `SubagentStop` / `UserPromptSubmit`, what is new in the transcript, read incrementally with the offset kept in the temp directory (a subagent's transcript is read at `SubagentStop`): the `thinking` and `text` blocks with their time and message id, and the `usage` (tokens) of each reply;
-3. POSTs to `/api/agent-hooks/claude/<event>` and prints the answer;
-4. on any error prints nothing and exits 0.
+3. keeps only the fields Lineo uses: never a tool's output, nor the content it writes;
+4. POSTs to `/api/agent-hooks/claude/<event>` and prints the answer. It waits at most 1.5 s before a tool and 2 s after it (5 s for the other events). Lineo's own tools are never held, so nothing is asked before them;
+5. moves the transcript offset forward only once Lineo has received it: what was not received goes with the next event;
+6. on any error prints nothing and exits 0.
+
+Tools running in parallel send the same piece of the transcript more than once: Lineo stores each block once (`AgentEvent.source_id`, unique).
 
 ## MCP server
 

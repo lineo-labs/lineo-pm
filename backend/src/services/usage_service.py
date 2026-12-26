@@ -47,7 +47,8 @@ def add_usage(db: Session, agent: Agent, entries: list, brainstorm_id: int | Non
             activity_id = None if brainstorm_id else (plan_service._activity_at(db, agent, ts) or agent.current_activity_id)
             row = TokenUsage(message_id=message_id, agent_id=agent.id, task_id=None if brainstorm_id else agent.task_id,
                              activity_id=activity_id, brainstorm_id=brainstorm_id, ts=ts)
-            db.add(row)
+            if not plan_service.insert_once(db, row):  # a parallel hook brought the same reply
+                row = db.query(TokenUsage).filter(TokenUsage.message_id == message_id).one()
         row.model = str(entry.get("model") or "")[:128] or row.model
         for field in FIELDS:
             setattr(row, field, _count(entry.get(field)))

@@ -14,8 +14,37 @@ const TOKEN = process.env.LINEO_TOKEN;
 let WORKSPACE;
 let BRANCH;
 const models = new Map(); // sessionID -> model id
+// how long the agent may wait for Lineo: little around each tool
+const TIMEOUTS = { PreToolUse: 1500, PostToolUse: 2000 };
+const INPUT_FIELDS = ["command", "file_path", "path", "pattern", "url", "description", "prompt"];
+const MAX_UNSENT = 200;
+const unsent = []; // transcript entries Lineo did not get: sent again after the next one that arrives
 
+// Only what Lineo reads of a tool call: a line to show and the to-do list, never the content it writes.
+function slim(args = {}) {
+  const out = {};
+  for (const field of [...INPUT_FIELDS, "filePath"]) {
+    if (typeof args[field] === "string") out[field === "filePath" ? "file_path" : field] = args[field].slice(0, 300);
+  }
+  if (Array.isArray(args.todos)) out.todos = args.todos;
+  return out;
+}
+
+async function sendTranscript(payload) {
+  if ((await send("Transcript", payload)) === null) {
+    unsent.push(payload);
+    if (unsent.length > MAX_UNSENT) unsent.shift();
+    return;
+  }
+  while (unsent.length) {
+    if ((await send("Transcript", unsent[0])) === null) return;
+    unsent.shift();
+  }
+}
+
+/** Lineo's answer; {} when it can't be reached (null for a transcript, to send it again). */
 async function send(event, payload) {
+  const failed = event === "Transcript" ? null : {};
   const headers = { "Content-Type": "application/json" };
   if (TOKEN) headers["Authorization"] = `Bearer ${TOKEN}`;
   payload = { workspace: WORKSPACE, branch: BRANCH, model: models.get(payload.session_id), ...payload };
@@ -24,11 +53,12 @@ async function send(event, payload) {
       method: "POST",
       headers,
       body: JSON.stringify({ ...payload, hook_event_name: event }),
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(TIMEOUTS[event] ?? 5000),
     });
-    return response.ok ? await response.json() : {};
+    if (response.ok) return await response.json();
+    return response.status >= 500 ? failed : {};
   } catch {
-    return {}; // Lineo down: never break the agent
+    return failed; // Lineo down: never break the agent
   }
 }
 
@@ -76,7 +106,7 @@ export const LineoPlugin = async ({ client, directory, worktree, $ }) => {
         if (info?.role === "assistant" && info.sessionID && info.modelID) models.set(info.sessionID, info.modelID);
         const tokens = info?.tokens;
         if (info?.role === "assistant" && info.time?.completed && tokens) {
-          await send("Transcript", {
+          await sendTranscript({
             session_id: info.sessionID,
             parent_session_id: parents.get(info.sessionID),
             usage: [{
@@ -92,7 +122,7 @@ export const LineoPlugin = async ({ client, directory, worktree, $ }) => {
       if (event.type === "message.part.updated") {
         const part = event.properties?.part;
         if (part && (part.type === "reasoning" || part.type === "text") && part.time?.end && part.text) {
-          await send("Transcript", {
+          await sendTranscript({
             session_id: part.sessionID,
             parent_session_id: parents.get(part.sessionID),
             transcript: [{
@@ -123,12 +153,13 @@ export const LineoPlugin = async ({ client, directory, worktree, $ }) => {
 
     // Task paused or stopped: block every non-Lineo tool until the human decides.
     "tool.execute.before": async (input, output) => {
+      if (input.tool.toLowerCase().includes("lineo")) return; // never held
       callArgs.set(input.callID, output.args ?? {});
       const out = await send("PreToolUse", {
         session_id: input.sessionID,
         parent_session_id: parents.get(input.sessionID),
         tool_name: input.tool,
-        tool_input: output.args ?? {},
+        tool_input: slim(output.args),
       });
       if (out.decision === "block") throw new Error(out.reason);
     },
@@ -142,7 +173,7 @@ export const LineoPlugin = async ({ client, directory, worktree, $ }) => {
         session_id: input.sessionID,
         parent_session_id: parents.get(input.sessionID),
         tool_name: input.tool,
-        tool_input: args,
+        tool_input: slim(args),
       });
       if (out.context && typeof output.output === "string") {
         output.output += `\n\n${out.context}`;

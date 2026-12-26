@@ -20,6 +20,7 @@ class AgentEvent(Base):
         summary (str): Short human readable description.
         payload (dict): Raw details.
         ts (datetime): Timestamp.
+        source_id (str | None): Transcript block it comes from, unique: the same block is stored once.
     """
     __tablename__ = "agent_events"
 
@@ -32,3 +33,4 @@ class AgentEvent(Base):
     summary = Column(Text, nullable=False, default="")
     payload = Column(JSON, nullable=False, default=dict)
     ts = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
+    source_id = Column(String(96), unique=True, index=True, nullable=True)

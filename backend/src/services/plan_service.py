@@ -9,10 +9,12 @@ agents working on it are then held by the hooks until the human decides.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 
 from sqlalchemy import func, or_, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.db.models import Activity, Agent, AgentEvent, Brainstorm, BrainstormNote, Message, Task, TaskLabel
@@ -80,6 +82,18 @@ def _stamp(activity: Activity, version: int, agent: Agent | None) -> None:
     activity.changed_at_version = version
     activity.changed_by = "agent" if agent else "human"
     activity.changed_by_agent_id = agent.id if agent else None
+
+
+def insert_once(db: Session, row) -> bool:
+    """Insert a row unless one with its unique key exists, even if another request is adding it right now
+    (hooks of tools running in parallel arrive together). False if it was already there."""
+    try:
+        with db.begin_nested():
+            db.add(row)
+            db.flush()
+        return True
+    except IntegrityError:
+        return False
 
 
 def log_event(
@@ -264,9 +278,9 @@ def add_labels(db: Session, task: Task, labels: list[tuple[str, str]], source: s
     for key, value in labels:
         if not key or not value or (key, value) in existing:
             continue
-        db.add(TaskLabel(task_id=task.id, key=key, value=value, source=source, created_at=datetime.utcnow()))
+        added |= insert_once(db, TaskLabel(task_id=task.id, key=key, value=value, source=source,
+                                           created_at=datetime.utcnow()))
         existing.add((key, value))
-        added = True
     if added:
         task.updated_at = datetime.utcnow()
         db.flush()
@@ -1096,10 +1110,16 @@ def add_transcript(db: Session, agent: Agent, entries: list, brainstorm_id: int 
 
     Entries come in batches at the next hook call (a subagent's only when it stops): with the
     transcript `ts` the event keeps the time it was written and the activity in progress then.
-    `uuid` points back to the message in the client's transcript. With `brainstorm_id` (the agent is
+    `uuid` points back to the message in the client's transcript: a block sent again (hooks running in
+    parallel, a send that timed out) is stored once. With `brainstorm_id` (the agent is
     not on an open task) the entries go to that brainstorm instead.
     """
-    added = 0
+    events: list[AgentEvent] = []
+    uuids = {str(e["uuid"])[:64] for e in entries or [] if isinstance(e, dict) and e.get("uuid")}
+    known = {row[0] for row in db.query(AgentEvent.source_id).filter(
+        AgentEvent.source_id.in_([f"{u}:{kind}:{n}" for u in uuids for kind in set(TRANSCRIPT_KINDS.values())
+                                  for n in range(4)]))} if uuids else set()
+    blocks: Counter = Counter()  # a message may have several blocks of a kind: number them
     for entry in entries or []:
         if not isinstance(entry, dict):
             continue
@@ -1113,9 +1133,25 @@ def add_transcript(db: Session, agent: Agent, entries: list, brainstorm_id: int 
         if entry.get("uuid"):
             payload["uuid"] = str(entry["uuid"])[:64]
         first_line = text.splitlines()[0][:160]
-        log_event(db, kind, f"{agent.name} · {first_line}", agent, activity_id=activity_id, payload=payload, ts=ts,
-                  brainstorm_id=brainstorm_id)
-        added += 1
+        event = AgentEvent(task_id=None if brainstorm_id else agent.task_id, agent_id=agent.id, activity_id=activity_id,
+                           brainstorm_id=brainstorm_id, type=kind, summary=f"{agent.name} · {first_line}",
+                           payload=payload, ts=ts or datetime.utcnow())
+        if "uuid" in payload:
+            source = f"{payload['uuid']}:{kind}"
+            event.source_id = f"{source}:{blocks[source]}"
+            blocks[source] += 1
+            if event.source_id in known:
+                continue
+        events.append(event)
+    if not events:
+        return 0
+    try:
+        with db.begin_nested():  # all at once: a long transcript has hundreds
+            db.add_all(events)
+            db.flush()
+        added = len(events)
+    except IntegrityError:  # a parallel hook is storing some of them
+        added = sum(insert_once(db, event) for event in events)
     if added:
         db.commit()
     return added
@@ -1143,7 +1179,8 @@ def upsert_agent(
     created = agent is None
     if agent is None:
         agent = Agent(key=key, name=name or "agent", kind=kind or "claude", status="active", todos=[])
-        db.add(agent)
+        if not insert_once(db, agent):  # its first hooks came together
+            agent, created = db.query(Agent).filter(Agent.key == key).one(), False
     if name:
         agent.name = name
     if kind:
