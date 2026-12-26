@@ -26,7 +26,28 @@ It fills up while your agents work, so any new session knows what was done, what
   <img src="https://img.shields.io/github/stars/lineo-labs/lineo-pm?style=social" alt="GitHub stars" />
 </p>
 
+<br/>
+
+<img src="docs/demo/demo.gif" width="860" alt="A first chat retries declined cards and mentions what comes next. Lineo keeps the decision with its why. A new chat, asked what's next, answers: pay on delivery, ahead of PayPal, because a third of the customers don't have a card." />
+
+<sub>Answers from real Claude Code chats, shortened. <a href="docs/demo/README.md">How it was made</a></sub>
+
 </div>
+
+### Try it on your repo
+
+**1. Start Lineo** (you need Docker):
+
+```bash
+git clone https://github.com/lineo-labs/lineo-pm.git && cd lineo-pm
+docker compose -f docker-compose.dev.yml up -d --build
+```
+
+**2. Tell your agent**, in the repository it works on:
+
+> Connect this repository to Lineo: read http://localhost:8000/setup and follow the instructions.
+
+Restart the session, type `/lineo-init`, and watch the work appear at [localhost:5173](http://localhost:5173).
 
 ---
 
@@ -107,25 +128,13 @@ The same board that remembers the work shows it live:
 - **Steer** by editing the plan or messaging an agent: it hears you on its next action, no restart.
 - **Hold** a task with pause or stop. With Claude Code and opencode the agent's tools are blocked, not just asked to wait.
 
-## Quick start
+## What the setup does
 
-**Prerequisites:** Docker and Docker Compose.
-
-```bash
-git clone https://github.com/lineo-labs/lineo-pm.git
-cd lineo-pm
-docker compose -f docker-compose.dev.yml up -d --build
-```
-
-Open the board at **[http://localhost:5173](http://localhost:5173)**. Then, in the repository your agent should work on, tell it:
-
-> Connect this repository to Lineo: read http://localhost:8000/setup and follow the instructions.
-
-The agent works out which client it is, installs the right integration (MCP server, plus hooks or plugin where supported) and asks you to restart the session. After the restart, type `/lineo-init`: the agent reads the basics, asks what the code doesn't say, and saves the first pages once you approve them. The **Connect agents** button in the UI gives you the message ready to copy.
+After the [two steps above](#try-it-on-your-repo), the agent works out which client it is, installs the right integration (MCP server, plus hooks or plugin where supported) and asks you to restart the session. After the restart, type `/lineo-init`: the agent reads the basics, asks what the code doesn't say, and saves the first pages once you approve them. The **Connect agents** button in the UI gives you the message ready to copy.
 
 | Service | URL |
 |---|---|
-| Board (UI) | [http://localhost:5173](http://localhost:5173) |
+| UI | [http://localhost:5173](http://localhost:5173) |
 | Backend API docs | [http://localhost:8000/docs](http://localhost:8000/docs) |
 | MCP endpoint | `http://localhost:8000/mcp` |
 

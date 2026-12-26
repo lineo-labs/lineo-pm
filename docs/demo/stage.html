@@ -1,0 +1,122 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Lineo demo</title>
+<!-- One scene drawn by render(seconds): record.mjs asks for every frame, a browser just plays it. -->
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 960px; height: 600px; overflow: hidden; background: #0c0c0f; color: #f1f1f4; font-family: Inter, system-ui, sans-serif; }
+  #rail { position: absolute; left: 40px; top: 34px; }
+  #caption { position: absolute; left: 40px; top: 62px; font-size: 38px; font-weight: 650; letter-spacing: -0.025em; white-space: nowrap; }
+  .window { position: absolute; left: 40px; top: 142px; width: 880px; height: 424px; border-radius: 14px; background: #141418; border: 1px solid #2b2b33; overflow: hidden; }
+  .bar { height: 40px; padding: 0 16px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #24242b; color: #9a9aa6; font-size: 15px; }
+  .bar i { width: 11px; height: 11px; border-radius: 50%; background: #35353f; }
+  .bar span { margin-left: 8px; }
+  .term { padding: 26px 30px; font-family: "JetBrains Mono", monospace; font-size: 21px; line-height: 34px; }
+  #two .term { font-size: 24px; line-height: 40px; }
+  #two .tool { font-size: 20px; }
+  .you { display: flex; gap: 14px; min-height: 34px; }
+  .you b { color: #8d7dff; }
+  .tool { color: #9a9aa6; font-size: 18px; margin-top: 16px; }
+  .tool + .tool { margin-top: 0; }
+  .tool b { color: #3dd68c; font-weight: 400; }
+  .reply { margin-top: 18px; }
+  .why { color: #b9aeff; }
+  .caret { display: inline-block; width: 11px; height: 24px; background: #f1f1f4; vertical-align: -4px; }
+  #ui img { width: 878px; display: block; margin-top: -5px; }
+  #ui .bar { position: relative; background: #141418; }
+  #mark { position: absolute; border: 2px solid #8d7dff; border-radius: 10px; background: #8d7dff1c; }
+  #end { position: absolute; inset: 0; background: #0c0c0f; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #end img { width: 92px; margin-bottom: 30px; }
+  #end h1 { font-size: 54px; font-weight: 700; letter-spacing: -0.035em; }
+  #end p { margin-top: 18px; font-size: 24px; color: #b3b3be; }
+</style>
+
+<svg id="rail" width="200" height="20" fill="none"></svg>
+<div id="caption"></div>
+
+<div class="window" id="one">
+  <div class="bar"><i></i><i></i><i></i><span>Claude Code, first chat</span></div>
+  <div class="term"></div>
+</div>
+<div class="window" id="ui">
+  <div class="bar"><i></i><i></i><i></i><span>Lineo, localhost:5173</span></div>
+  <img src="decisions.png" />
+  <div id="mark"></div>
+</div>
+<div class="window" id="two">
+  <div class="bar"><i></i><i></i><i></i><span>Claude Code, new chat</span></div>
+  <div class="term"></div>
+</div>
+<div id="end">
+  <img src="../../frontend/src/assets/logo-mark.svg" />
+  <h1>Sessions end. The work doesn't.</h1>
+  <p>Project memory for coding agents. Open source, on your machine.</p>
+</div>
+
+<script>
+  // The answers come from real chats (see README.md), cut to the sentences that matter.
+  const FIRST = {
+    ask: "When a card is declined, retry the charge once. Next comes pay on delivery, before PayPal: a third of our customers don't have a card.",
+    tools: ["start_task", "update_page", "finish_task"],
+    reply: "When a card is declined, checkout now retries the charge once.",
+  };
+  const SECOND = {
+    ask: "Let's continue the checkout. What's next?",
+    tools: ["open_item"],
+    reply: "Next is pay on delivery. You put it ahead of PayPal *because a third of your customers don't have a card.* Card payment with a single retry is done.",
+  };
+  const SCENES = [
+    { id: "one", from: 0, caption: "Work in one chat." },
+    { id: "ui", from: 5, caption: "Close it. Decisions stay, with their why." },
+    { id: "two", from: 8.6, caption: "Open a new chat. It knows what's next." },
+    { id: "end", from: 14.4 },
+  ];
+  window.DURATION = 17.2;
+
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v) => Math.max(0, Math.min(1, v));
+  const ease = (v) => 1 - (1 - clamp(v)) ** 3;
+  const part = (text, from, seconds, t) => text.slice(0, Math.round(text.length * clamp((t - from) / seconds)));
+  const html = (text) => text.replace(/\*([^*]*)\*?/, '<span class="why">$1</span>');
+
+  // typed request, then the calls to Lineo, then the answer
+  const chat = (el, c, t, typing, already = 0) => {
+    const asked = c.ask.slice(0, already) + part(c.ask.slice(already), 0.3, typing, t);
+    const done = t > 0.3 + typing;
+    const tools = typing + 0.7;
+    const answer = tools + c.tools.length * 0.3 + 0.2;
+    el.innerHTML =
+      `<div class="you"><b>&gt;</b><div>${asked}${done ? "" : '<span class="caret"></span>'}</div></div>` +
+      c.tools.map((name, i) => (t > tools + i * 0.3 ? `<div class="tool"><b>●</b> lineo ${name}</div>` : "")).join("") +
+      (t > answer ? `<div class="reply">${html(part(c.reply, answer, c.reply.length / 90, t))}</div>` : "");
+  };
+
+  window.render = (t) => {
+    const at = SCENES.findLastIndex((s) => t >= s.from);
+    const inside = t - SCENES[at].from;
+    SCENES.forEach((s, i) => ($(s.id).style.display = i === at ? "" : "none"));
+    const scene = $(SCENES[at].id);
+    const enter = at === 0 ? 1 : ease(inside / 0.35);
+    scene.style.opacity = enter;
+    scene.style.transform = `translateY(${Math.round((1 - enter) * 14)}px)`;
+    $("caption").textContent = SCENES[at].caption ?? "";
+    $("caption").style.opacity = enter;
+
+    const reach = at === 0 ? 0 : (at - 1 + ease(inside / 0.5)) * 80;
+    $("rail").innerHTML =
+      `<path d="M10 10H170" stroke="#35353f" stroke-width="3"/><path d="M10 10H${10 + Math.min(160, reach)}" stroke="#8d7dff" stroke-width="3"/>` +
+      [0, 1, 2].map((i) => (i * 80 <= reach + 1 ? `<circle cx="${10 + i * 80}" cy="10" r="${i === at ? 8 : 6}" fill="#8d7dff"/>` : `<circle cx="${10 + i * 80}" cy="10" r="5" fill="#0c0c0f" stroke="#55555f" stroke-width="2"/>`)).join("");
+
+    if (at === 0) chat(scene.querySelector(".term"), FIRST, t, 1.5, 50);
+    if (at === 2) chat(scene.querySelector(".term"), SECOND, inside, 1);
+    if (at === 1) {
+      const k = ease((inside - 0.9) / 0.4);
+      Object.assign($("mark").style, { left: "10px", top: "322px", width: "858px", height: "95px", opacity: k });
+    }
+  };
+  if (!navigator.webdriver) {
+    const start = performance.now();
+    const play = () => (render(((performance.now() - start) / 1000) % DURATION), requestAnimationFrame(play));
+    play();
+  }
+</script>
