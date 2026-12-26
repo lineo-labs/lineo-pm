@@ -2,6 +2,7 @@
 //   node record.mjs frames            all the frames
 //   node record.mjs frames 3 7.5      only those seconds, to check them
 //   LINEO_UI=http://localhost:5173 LINEO_WORKSPACE=shop node record.mjs decisions   takes decisions.png again
+//   node record.mjs social            the social preview of the repository, from social.html
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright-core";
 
@@ -15,6 +16,10 @@ if (out === "decisions") {
   await page.goto(`${process.env.LINEO_UI}/#/w/${process.env.LINEO_WORKSPACE}/decisions`, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(2000);
   await page.screenshot({ path: new URL("decisions.png", here).pathname, clip: { x: 0, y: 84, width: 760, height: 332 } });
+} else if (out === "social") {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 640 } });
+  await page.goto(new URL("social.html", here).href);
+  await page.screenshot({ path: new URL("../public/social-preview.png", here).pathname });
 } else {
   mkdirSync(out, { recursive: true });
   const open = async () => {

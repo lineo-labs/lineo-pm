@@ -37,3 +37,5 @@ python3 gif.py frames ../public/demo.gif
 ```bash
 LINEO_UI=http://localhost:5173 LINEO_WORKSPACE=shop node record.mjs decisions
 ```
+
+`node record.mjs social` draws `social.html` into `docs/public/social-preview.png`, the image shown when the repository is shared. Upload it by hand on GitHub: *Settings → General → Social preview*.
