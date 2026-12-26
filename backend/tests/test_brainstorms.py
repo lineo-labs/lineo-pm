@@ -50,16 +50,16 @@ async def test_a_discussion_becomes_a_brainstorm_and_then_work(client):
 
         # the conversation goes back to the same brainstorm
         ask(client, "and what about threads?")
-        detail = await call("get_brainstorm", conversation=True)
+        detail = await call("open_item", conversation=True)
         assert f"#{task_id} Knowledge pages (done)" in detail
         assert "human: What is a second brain?" in detail and "stores what you know" in detail
         assert "human: and what about threads?" in detail
         assert "build the knowledge pages" not in detail and "Pages are done" not in detail
 
-        listed = await call("list_brainstorms")
+        listed = await call("search", kind="brainstorms")
         assert f"#{brainstorm_id} Lineo as a second brain — 3 notes" in listed and "1 tasks" in listed
-        assert f"#{brainstorm_id}" in await call("list_brainstorms", query="second brain ideas")
-        assert "No brainstorms" in await call("list_brainstorms", query="kubernetes")
+        assert f"#{brainstorm_id}" in await call("search", kind="brainstorms", query="second brain ideas")
+        assert "No brainstorms" in await call("search", kind="brainstorms", query="kubernetes")
 
     task_talk = client.get(f"/api/tasks/{task_id}/conversation").json()
     assert [e["type"] for e in task_talk] == ["prompt", "said", "said"]
@@ -94,7 +94,7 @@ async def test_resume_an_earlier_brainstorm_and_human_edits(client):
         second = int((await call("open_brainstorm", topic="the logo")).split("Brainstorm #")[1].split()[0])
         assert second != first
         await call("note_ideas", title="Logo")
-        joined = await call("join_brainstorm", brainstorm_id=first)
+        joined = await call("open_brainstorm", brainstorm_id=first)
         assert "Pricing — open" in joined and "free self-hosted" in joined
         ask(client, "back to pricing: what about teams?")
 
@@ -124,12 +124,12 @@ async def test_sessions_that_started_and_continued_the_work(client):
         hook(client, "SubagentStart", session_id="s-b", agent_id="sub1", agent_type="Explore")
         hook(client, "PostToolUse", session_id="s-b", agent_id="sub1", tool_name="Read", tool_input={"file_path": "x"})
         await session.call_tool("finish_task", {"agent_key": "s-b", "summary": "cached", "force": True})
-        await session.call_tool("join_brainstorm", {"agent_key": "s-b", "brainstorm_id": brainstorm_id})
+        await session.call_tool("open_brainstorm", {"agent_key": "s-b", "brainstorm_id": brainstorm_id})
         hook(client, "UserPromptSubmit", session_id="s-b", prompt="what about invalidation?")
 
-        detail = text(await session.call_tool("get_brainstorm", {"agent_key": "s-b", "brainstorm_id": brainstorm_id}))
+        detail = text(await session.call_tool("open_item", {"agent_key": "s-b", "ref": f"b{brainstorm_id}"}))
         assert "Sessions: s-a (started it" in detail and "s-b (continued" in detail
-        task_text = text(await session.call_tool("get_task", {"agent_key": "s-a", "task_id": task_id}))
+        task_text = text(await session.call_tool("open_item", {"agent_key": "s-a", "ref": f"t{task_id}"}))
         assert "Sessions: s-a (started it" in task_text and "s-b (continued" in task_text
 
     task_sessions = client.get(f"/api/tasks/{task_id}/sessions").json()
@@ -155,10 +155,10 @@ async def test_brainstorm_on_a_topic_offers_earlier_discussions_and_joining_move
         opened = text(await session.call_tool("open_brainstorm", {"agent_key": "s-new",
                                                                    "topic": "back to the knowledge wiki and the threads idea"}))
         fresh_id = int(opened.split("Brainstorm #")[1].split()[0])
-        assert f"#{old_id} Lineo as a second brain (2 notes" in opened and "join_brainstorm" in opened
+        assert f"#{old_id} Lineo as a second brain (2 notes" in opened and "open_brainstorm(brainstorm_id=" in opened
         hook(client, "Stop", session_id="s-new", transcript=[{"kind": "text", "text": "Picking up the wiki."}])
 
-        joined = text(await session.call_tool("join_brainstorm", {"agent_key": "s-new", "brainstorm_id": old_id}))
+        joined = text(await session.call_tool("open_brainstorm", {"agent_key": "s-new", "brainstorm_id": old_id}))
         assert "knowledge wiki" in joined
         hook(client, "UserPromptSubmit", session_id="s-new", prompt="so, threads?")
 
@@ -246,10 +246,10 @@ async def test_the_agent_links_a_task_to_the_brainstorm_the_human_names(client):
         task_id = int(started.split("TASK #")[1].split()[0])
         assert client.get(f"/api/tasks/{task_id}").json()["brainstorm_id"] == pricing
 
-        assert "no longer linked" in await call("link_brainstorm", brainstorm_id=None)
+        assert "no longer linked" in await call("update_task", brainstorm_id=0)
         assert client.get(f"/api/tasks/{task_id}").json()["brainstorm_id"] is None
-        assert f"now comes out of brainstorm #{pricing} Pricing" in await call("link_brainstorm", brainstorm_id=pricing,
-                                                                                 task_id=task_id)
+        assert f"now comes out of brainstorm #{pricing} Pricing" in await call("update_task", brainstorm_id=pricing,
+                                                                             task_id=task_id)
     events = client.get(f"/api/tasks/{task_id}/events").json()
     assert any(e["summary"] == f"claude linked the task to brainstorm #{pricing} 'Pricing'" for e in events)
 

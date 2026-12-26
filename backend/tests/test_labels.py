@@ -125,7 +125,7 @@ async def test_list_tasks_filters_status_dates_session_and_branch(client, db):
         key = (text(await session.call_tool("register_agent", {"workspace": "repo"}))).split("agent_key: ")[1].split()[0]
 
         async def board(**args):
-            return text(await session.call_tool("list_tasks", {"agent_key": key, **args}))
+            return text(await session.call_tool("search", {"agent_key": key, "kind": "tasks", **args}))
 
         default = await board()
         assert "open tasks" in default and "new feature" in default and "old fix" not in default
@@ -147,9 +147,9 @@ async def test_list_tasks_filters_status_dates_session_and_branch(client, db):
         assert "BOARD: no" in await board(status="all", workspace="elsewhere")
         assert "old fix" in await board(status="all", workspace="*")
 
-        bad = await session.call_tool("list_tasks", {"agent_key": key, "status": "closed"})
+        bad = await session.call_tool("search", {"agent_key": key, "kind": "tasks", "status": "closed"})
         assert bad.is_error and "Invalid status" in text(bad)
-        bad = await session.call_tool("list_tasks", {"agent_key": key, "since": "yesterday"})
+        bad = await session.call_tool("search", {"agent_key": key, "kind": "tasks", "since": "yesterday"})
         assert bad.is_error and "Invalid date" in text(bad)
 
 

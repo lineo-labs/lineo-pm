@@ -1302,7 +1302,7 @@ def pending_notice(db: Session, agent: Agent) -> str | None:
         if changed > FULL_TASK_THRESHOLD:
             parts.append(render_task(db, task))
         elif changed or task_edited:
-            parts.append("(call get_task for the full list of activities)")
+            parts.append("(call open_item for the full list of activities)")
         agent.last_seen_version = task.version
     messages = unread_messages(db, agent, mark_read=True)
     if messages:
@@ -1338,6 +1338,18 @@ def render_task(db: Session, task: Task) -> str:
     return "\n".join(lines)
 
 
+def matching_tasks(db: Session, query: str, tasks: list[Task]) -> list[Task]:
+    """The tasks sharing a meaningful word with `query`, best match first (then as given)."""
+    words = _keywords(query)
+    titles: dict[int, list[str]] = {}
+    for task_id, title in (db.query(Activity.task_id, Activity.title)
+                           .filter(Activity.task_id.in_([t.id for t in tasks]), Activity.deleted_at_version.is_(None))):
+        titles.setdefault(task_id, []).append(title)
+    scored = [(len(words & _keywords(" ".join([t.title, t.description or "", t.summary or "", *titles.get(t.id, [])]))), t)
+              for t in tasks]
+    return [t for score, t in sorted(scored, key=lambda x: -x[0]) if score]
+
+
 def render_board(
     db: Session,
     workspace: str | None = None,
@@ -1347,9 +1359,12 @@ def render_board(
     since: datetime | None = None,
     until: datetime | None = None,
     limit: int = 30,
+    query: str | None = None,
 ) -> str:
     labels = [(key, value) for key, value in (("branch", branch), ("session", session)) if value]
     tasks = board(db, workspace, statuses, labels or None, since, until)
+    if query:
+        tasks = matching_tasks(db, query, tasks)
     task_labels_by_id = task_labels(db, [t.id for t in tasks[:limit]])
     branches = {task_id: [label.value for label in labels if label.key == "branch"]
                 for task_id, labels in task_labels_by_id.items()}
@@ -1362,6 +1377,8 @@ def render_board(
         what = f"tasks ({', '.join(statuses)})"
     filters = [f"in workspace '{workspace}'"] if workspace else []
     filters += [f"{key} {value}" for key, value in labels]
+    if query:
+        filters.append(f"about '{query}'")
     if since:
         filters.append(f"updated since {since:%Y-%m-%d %H:%M}")
     if until:
@@ -1383,7 +1400,7 @@ def render_board(
                 line += f"\n  {task.summary if len(task.summary) <= 200 else task.summary[:197] + '...'}"
         lines.append(line)
     if len(tasks) > limit:
-        lines.append(f"... and {len(tasks) - limit} more: narrow with since/until, branch or session.")
+        lines.append(f"... and {len(tasks) - limit} more: narrow with kind='tasks' and status, since/until, branch or session.")
     return "\n".join(lines)
 
 
@@ -1483,6 +1500,33 @@ def render_handover(db: Session, activity: Activity, limit: int = 3) -> str | No
                      + [f"- #{a.id} {a.title}: {a.result or '(no result reported)'}" for a in previous])
 
 
+def render_agents(db: Session, agent: Agent) -> str | None:
+    """The other agents at work on the agent's task, with the key to message them; None if it is alone."""
+    if agent.task_id is None:
+        return None
+    others = (db.query(Agent).filter(Agent.task_id == agent.task_id, Agent.id != agent.id, Agent.status != "done")
+              .order_by(Agent.id).all())
+    if not others:
+        return None
+    lines = ["Other agents on the task:"]
+    for other in others:
+        role = " (your subagent)" if other.parent_agent_id == agent.id else (
+            " (your master)" if other.id == agent.parent_agent_id else "")
+        current = f" on #{other.current_activity_id}" if other.current_activity_id else ""
+        lines.append(f"- {other.key} · {other.name}{role} · {other.status}{current}")
+    return "\n".join(lines)
+
+
+def claim_next(db: Session, agent: Agent) -> Activity | None:
+    """Claim the first free activity of the agent's task; if another agent takes it first, the one after."""
+    while (activity := next_activity(db, agent.task_id)) is not None:
+        try:
+            return claim_activity(db, agent, activity.id)
+        except Conflict:
+            db.expire_all()
+    return None
+
+
 def render_agent_status(db: Session, agent: Agent) -> str:
     """Where the agent is: its task, current activity with notes, holds, its to-do list."""
     lines = [f"YOUR STATUS (agent_key '{agent.key}', {agent.name})"]
@@ -1504,7 +1548,7 @@ def render_agent_status(db: Session, agent: Agent) -> str:
         for activity in owned:
             lines.append("Working on:\n" + render_activity_detail(db, activity))
         if not owned and hold is None:
-            lines.append("You are not working on any activity: use next_activity.")
+            lines.append("You are not working on any activity: claim_activity takes the next free one.")
         done = (
             db.query(Activity)
             .filter(Activity.assignee_agent_id == agent.id, Activity.status == "done",

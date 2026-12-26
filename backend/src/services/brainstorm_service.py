@@ -3,7 +3,7 @@
 Questions, research and taking stock are not work, so they don't become tasks; but ideas come out
 of them. The human decides which conversations are worth keeping: `/brainstorm [topic]` makes the
 agent call `open_brainstorm`, which files the conversation from that request on under a brainstorm
-(a new one, or an earlier discussion on the topic the agent picks with `join_brainstorm`). Without
+(a new one, or an earlier discussion on the topic the agent picks with `open_brainstorm(brainstorm_id=…)`). Without
 it nothing is filed. The agent titles the brainstorm and notes ideas, decisions, open questions and
 references as they come up. It ends by itself: another `/brainstorm`, work starting on a task, or a
 few idle hours. When a request turns into work the task takes that request and is linked to the
@@ -470,7 +470,7 @@ def candidates(db: Session, topic: str, workspace: str | None, exclude_id: int |
 def render_opened(db: Session, brainstorm: Brainstorm, found: list[Brainstorm], left: Brainstorm | None) -> str:
     lines = [f"Brainstorm #{brainstorm.id} opened: the conversation from the human's request on is filed under it."]
     if found:
-        lines.append("Earlier discussions — if one of them IS this topic, call join_brainstorm(brainstorm_id=…) "
+        lines.append("Earlier discussions — if one of them IS this topic, call open_brainstorm(brainstorm_id=…) "
                      "(this conversation moves there) and tell the human in one line which one you picked up; "
                      "otherwise keep the new one:")
         notes, _, tasks = _counts(db, [b.id for b in found])

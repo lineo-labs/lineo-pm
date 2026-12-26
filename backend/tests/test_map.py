@@ -74,7 +74,7 @@ def test_the_map_stays_within_budget_and_keeps_every_section(db):
     for section in ("OPEN TASKS", "LINES OF WORK", "RECENT DECISIONS", "KNOWLEDGE", "DISCUSSIONS"):
         assert section in text
     shown = sum(1 for line in text.splitlines() if line.startswith("  t") and "Open work" in line)
-    assert f"+{40 - shown} more: list_tasks" in text
+    assert f"+{40 - shown} more: search(kind='tasks')" in text
 
 
 def test_workspaces_do_not_mix_and_an_empty_one_says_so(client, plan, db):

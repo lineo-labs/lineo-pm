@@ -153,13 +153,46 @@ def register_agent(
 
 
 @lineo_tool
-def open_item(agent_key: str, ref: str, conversation: bool = False) -> str:
-    """Open an entry of the project map by its reference: t12 task, a40 activity, th3 thread, b28 brainstorm,
-    p11 knowledge page. conversation=True adds the messages behind a task, activity or brainstorm: the why."""
+def open_item(agent_key: str, ref: str | None = None, conversation: bool = False, thinking: bool = False) -> str:
+    """Open anything by its reference: t12 task, a40 activity, th3 thread, b28 brainstorm, p11 knowledge page.
+    Without ref: your task, or your current brainstorm; 't', 'th' or 'b' alone: your current one.
+    conversation=True adds the messages behind a task, activity or brainstorm: the why (thinking=True: reasoning too)."""
 
     def op(db: Session) -> str:
         agent = plan_service.require_agent(db, agent_key)
-        text = map_service.open_item(db, ref, conversation)
+        text = map_service.open_item(db, ref, conversation, thinking, agent)
+        db.commit()
+        return _with_notice(db, agent, text)
+
+    return _run(op)
+
+
+@lineo_tool
+def search(
+    agent_key: str,
+    query: str | None = None,
+    kind: str = "all",
+    status: str | None = None,
+    workspace: str | None = None,
+    branch: str | None = None,
+    session: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+) -> str:
+    """Find work and knowledge about `query`, or list it without one. kind: all, tasks, threads, brainstorms, pages.
+
+    status: for tasks open, finished, all or a comma list of todo, in_progress, paused, done, cancelled; for
+    threads all or a comma list of active, paused, done, dropped. Default: what is open, or any with a query.
+    workspace: '*' for every workspace. since / until: last update (YYYY-MM-DD or ISO datetime, day included).
+    branch / session ('mine' for yours): tasks only.
+    """
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        where = None if workspace == "*" else (workspace or agent.workspace)
+        who = plan_service.root_session(db, agent) if session == "mine" else session
+        text = map_service.search(db, where, query, kind, status, branch, who,
+                                  plan_service.parse_day(since), plan_service.parse_day(until, end=True))
         db.commit()
         return _with_notice(db, agent, text)
 
@@ -175,38 +208,6 @@ def describe_project(agent_key: str, about: str) -> str:
         agent = plan_service.require_agent(db, agent_key)
         project = map_service.describe(db, agent.workspace, about, agent)
         return _with_notice(db, agent, f"Project '{project.workspace}': {project.about}")
-
-    return _run(op)
-
-
-@lineo_tool
-def list_tasks(
-    agent_key: str,
-    status: str = "open",
-    workspace: str | None = None,
-    branch: str | None = None,
-    session: str | None = None,
-    since: str | None = None,
-    until: str | None = None,
-) -> str:
-    """Tasks on the board, newest first. By default only OPEN tasks of your workspace.
-
-    status: 'open' (default), 'finished' (done and stopped), 'all', or a comma list of
-    todo, in_progress, paused, done, cancelled. Finished tasks come with their summary.
-    workspace: '*' for every workspace. branch / session: only tasks labelled with them
-    (session='mine' for your own session). since / until: last update between these dates
-    (YYYY-MM-DD or ISO datetime; a bare `until` date includes that day).
-    """
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        where = None if workspace == "*" else (workspace or agent.workspace)
-        statuses = plan_service.parse_statuses(status)
-        start, end = plan_service.parse_day(since), plan_service.parse_day(until, end=True)
-        who = plan_service.root_session(db, agent) if session == "mine" else session
-        db.commit()
-        return plan_service.render_board(db, where, branch=branch, statuses=statuses, session=who,
-                                         since=start, until=end)
 
     return _run(op)
 
@@ -290,26 +291,38 @@ def join_task(agent_key: str, task_id: int) -> str:
 
 
 @lineo_tool
-def get_task(agent_key: str, task_id: int | None = None) -> str:
-    """Show a task with all its activities, status and owners (yours by default)."""
+def update_task(agent_key: str, task_id: int | None = None, thread_id: int | None = None,
+                brainstorm_id: int | None = None) -> str:
+    """Link a task (yours by default): `thread_id` puts it on a thread (you get the thread's context),
+    `brainstorm_id` says which brainstorm it came out of, when the human tells you. 0 takes the link off."""
 
     def op(db: Session) -> str:
         agent = plan_service.require_agent(db, agent_key)
         target = task_id or agent.task_id
         if target is None:
-            raise plan_service.PlanError("You are not on a task: pass task_id, or start_task / join_task")
+            raise plan_service.PlanError("You are not on a task: pass task_id")
+        if thread_id is None and brainstorm_id is None:
+            raise plan_service.PlanError("Nothing to change: pass thread_id and/or brainstorm_id (0 takes it off)")
         task = plan_service.get_task(db, target)
-        if task.id == agent.task_id:
-            agent.last_seen_version = task.version
-        db.commit()
-        text = plan_service.render_task(db, task)
-        sessions = plan_service.task_sessions(db, task)
-        if len(sessions) > 1 or (sessions and sessions[0]["session"] != plan_service.root_session(db, agent)):
-            text += "\n" + plan_service.render_sessions(sessions)
-        thread = thread_service.context_for(db, task)
-        if thread:
-            text += "\n\n" + thread
-        return _with_notice(db, agent, text)
+        # both must exist before either link changes
+        if thread_id:
+            thread_service.get(db, thread_id)
+        if brainstorm_id:
+            brainstorm_service.get(db, brainstorm_id)
+        out = []
+        if brainstorm_id is not None:
+            task = brainstorm_service.link_task(db, task, brainstorm_id or None, agent)
+            if brainstorm_id:
+                source = brainstorm_service.get(db, brainstorm_id)
+                out.append(f"Task #{task.id} '{task.title}' now comes out of brainstorm "
+                           f"#{source.id} {brainstorm_service.title_of(source)}.")
+            else:
+                out.append(f"Task #{task.id} '{task.title}' is no longer linked to a brainstorm.")
+        if thread_id is not None:
+            task = thread_service.set_thread(db, task, thread_id or None, agent)
+            out.append(thread_service.context_for(db, task) if thread_id
+                       else f"Task #{task.id} '{task.title}' is off any thread.")
+        return _with_notice(db, agent, "\n\n".join(out))
 
     return _run(op)
 
@@ -319,7 +332,7 @@ def finish_task(agent_key: str, summary: str, force: bool = False) -> str:
     """Mark your task as done with a summary for the human (your in-progress activities are completed with it).
 
     If other activities are still open the task is not closed and you get the list: complete the ones
-    you did (complete_activity), remove the ones no longer needed (remove_activity), or call again
+    you did (complete_activity), remove the ones no longer needed (update_activity, status 'removed'), or call again
     with force=True and say in the summary why they stay open.
     """
 
@@ -330,7 +343,7 @@ def finish_task(agent_key: str, summary: str, force: bool = False) -> str:
             return ("Not finished: these activities are still open:\n"
                     + "\n".join(f"- #{a.id} {a.title} — {a.status}" for a in remaining)
                     + "\nComplete the ones you did (complete_activity), remove the ones no longer needed "
-                    "(remove_activity), or call finish_task again with force=True and explain in the summary "
+                    "(update_activity, status 'removed'), or call finish_task again with force=True and explain in the summary "
                     "why they stay open.")
         task = plan_service.finish_task(db, agent, summary, force=force)
         reminders = [thread_service.finish_reminder(db, task), knowledge_service.finish_reminder(db, task)]
@@ -342,26 +355,16 @@ def finish_task(agent_key: str, summary: str, force: bool = False) -> str:
 # --------------------------------------------------------------------------- activities
 
 @lineo_tool
-def next_activity(agent_key: str) -> str:
-    """The first activity of your task that is still todo and unclaimed (not claimed for you)."""
+def claim_activity(agent_key: str, activity_id: int | None = None) -> str:
+    """Take ownership of an activity and mark it in progress: the first free one of your task without an id.
+    Fails if another agent owns it."""
 
     def op(db: Session) -> str:
         agent = plan_service.require_task_agent(db, agent_key)
-        activity = plan_service.next_activity(db, agent.task_id)
-        text = ("No free activities left. If the work is complete, call finish_task."
-                if activity is None else "Next free activity:\n" + _line(activity))
-        return _with_notice(db, agent, text)
-
-    return _run(op)
-
-
-@lineo_tool
-def claim_activity(agent_key: str, activity_id: int) -> str:
-    """Take ownership of an activity and mark it in progress. Fails if another agent owns it."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_task_agent(db, agent_key)
-        activity = plan_service.claim_activity(db, agent, activity_id)
+        activity = (plan_service.claim_activity(db, agent, activity_id) if activity_id is not None
+                    else plan_service.claim_next(db, agent))
+        if activity is None:
+            return _with_notice(db, agent, "No free activities left. If the work is complete, call finish_task.")
         text = "Claimed:\n" + plan_service.render_activity_detail(db, activity)
         handover = plan_service.render_handover(db, activity)
         if handover:
@@ -374,11 +377,21 @@ def claim_activity(agent_key: str, activity_id: int) -> str:
 
 @lineo_tool
 def update_activity(agent_key: str, activity_id: int, status: str | None = None, note: str | None = None) -> str:
-    """Report on an activity: set status (todo, in_progress, blocked, done) and/or leave a note."""
+    """Report on an activity: set status (todo, in_progress, blocked, done) and/or leave a note.
+    status 'removed' takes it off the task when it is no longer needed: say why in the note, the human sees it."""
 
     def op(db: Session) -> str:
         agent = plan_service.require_task_agent(db, agent_key)
         activity = plan_service.get_activity(db, activity_id, agent.task_id)
+        if status == "removed":
+            if not (note or "").strip():
+                raise plan_service.PlanError("Say in the note why the activity is no longer needed")
+            if activity.assignee_agent_id not in (None, agent.id):
+                raise plan_service.Conflict(f"Activity {activity_id} is owned by another agent")
+            plan_service.log_event(db, "note", f"{agent.name} · #{activity.id}: removed — {note}", agent,
+                                   activity.task_id, activity.id, {"note": f"removed: {note}"})
+            plan_service.delete_activity(db, activity, agent=agent)
+            return _with_notice(db, agent, f"Removed #{activity_id}.")
         if status:
             plan_service.edit_activity(db, activity, {"status": status}, agent=agent, commit=False, log=False)
         summary = (f"{agent.name} → '{activity.title}'" + (f" [{status}]" if status else "")
@@ -426,57 +439,6 @@ def add_activities(agent_key: str, activities: list[NewActivity], after_activity
     return _run(op)
 
 
-@lineo_tool
-def remove_activity(agent_key: str, activity_id: int, reason: str) -> str:
-    """Remove an activity of your task that is no longer needed; the reason is shown to the human."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_task_agent(db, agent_key)
-        activity = plan_service.get_activity(db, activity_id, agent.task_id)
-        if activity.assignee_agent_id not in (None, agent.id):
-            raise plan_service.Conflict(f"Activity {activity_id} is owned by another agent")
-        plan_service.log_event(db, "note", f"{agent.name} · #{activity.id}: removed — {reason}", agent,
-                               activity.task_id, activity.id, {"note": f"removed: {reason}"})
-        plan_service.delete_activity(db, activity, agent=agent)
-        return _with_notice(db, agent, f"Removed #{activity_id}.")
-
-    return _run(op)
-
-
-@lineo_tool
-def get_activity(agent_key: str, activity_id: int) -> str:
-    """Details of an activity: instructions, the notes agents left on it and its result."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_task_agent(db, agent_key)
-        activity = plan_service.get_activity(db, activity_id, agent.task_id)
-        db.commit()
-        return _with_notice(db, agent, plan_service.render_activity_detail(db, activity))
-
-    return _run(op)
-
-
-@lineo_tool
-def get_conversation(agent_key: str, task_id: int | None = None, activity_id: int | None = None,
-                     thinking: bool = False) -> str:
-    """The session conversation behind a task or one of its activities: the human's requests and the
-    agents' replies (reasoning too with thinking=True). Use it to recover why past work was done that way.
-    Any task, open or finished (yours by default); activity_id narrows it to one activity."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        activity = plan_service.get_activity(db, activity_id) if activity_id else None
-        target = activity.task_id if activity else (task_id or agent.task_id)
-        if target is None:
-            raise plan_service.PlanError("You are not on a task: pass task_id or activity_id")
-        task = plan_service.get_task(db, target)
-        events = plan_service.conversation(db, task.id, activity.id if activity else None, thinking)
-        db.commit()
-        return _with_notice(db, agent, plan_service.render_conversation(db, task, events, activity))
-
-    return _run(op)
-
-
 class NewNote(BaseModel):
     kind: str = Field("idea", description="idea, decision, question or reference")
     text: str = Field(..., min_length=1)
@@ -509,50 +471,20 @@ def note_ideas(agent_key: str, notes: list[NewNote] | None = None, title: str | 
 
 
 @lineo_tool
-def open_brainstorm(agent_key: str, topic: str | None = None) -> str:
+def open_brainstorm(agent_key: str, topic: str | None = None, brainstorm_id: int | None = None) -> str:
     """The human asked to keep this conversation (`/brainstorm [topic]`): it is filed under a new
     brainstorm from their request on, until another one opens, you start work on a task, or it idles.
-    With a `topic` you also get earlier discussions: if one of them is the same topic, join_brainstorm
-    it (the conversation moves there). Then title it and keep notes with note_ideas."""
+    With a `topic` you also get earlier discussions: if one of them is the same topic, call again with its
+    `brainstorm_id` to resume it (also for "let's pick up the discussion on X"): you get its notes and the
+    conversation moves there. Then title it and keep notes with note_ideas."""
 
     def op(db: Session) -> str:
         agent = plan_service.require_agent(db, agent_key)
+        if brainstorm_id is not None:
+            joined = brainstorm_service.join(db, agent, brainstorm_id)
+            return _with_notice(db, agent, "Joined.\n" + brainstorm_service.render(db, joined))
         brainstorm, found, left = brainstorm_service.open_for_agent(db, agent, topic)
         return _with_notice(db, agent, brainstorm_service.render_opened(db, brainstorm, found, left))
-
-    return _run(op)
-
-
-@lineo_tool
-def list_brainstorms(agent_key: str, query: str | None = None, workspace: str | None = None,
-                     since: str | None = None) -> str:
-    """Earlier brainstorms (conversations outside tasks) with their first notes, newest first.
-    `query` finds the ones about a topic; workspace '*' for all; since: YYYY-MM-DD."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        where = None if workspace == "*" else (workspace or agent.workspace)
-        items = brainstorm_service.listing(db, where, query, plan_service.parse_day(since))
-        db.commit()
-        return brainstorm_service.render_list(db, items)
-
-    return _run(op)
-
-
-@lineo_tool
-def get_brainstorm(agent_key: str, brainstorm_id: int | None = None, conversation: bool = False,
-                   thinking: bool = False) -> str:
-    """A brainstorm's notes and the tasks that came out of it (your current one by default);
-    conversation=True adds the requests and replies."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        brainstorm = (brainstorm_service.get(db, brainstorm_id) if brainstorm_id
-                      else brainstorm_service.current(db, agent))
-        if brainstorm is None:
-            raise plan_service.PlanError("No current brainstorm: pass brainstorm_id (see list_brainstorms)")
-        db.commit()
-        return brainstorm_service.render(db, brainstorm, conversation, thinking)
 
     return _run(op)
 
@@ -581,46 +513,13 @@ def start_thread(agent_key: str, title: str, goal: str | None = None, task_ids: 
 
 
 @lineo_tool
-def list_threads(agent_key: str, query: str | None = None, status: str = "active,paused",
-                 workspace: str | None = None) -> str:
-    """Threads (lines of work) of your workspace with their progress; `query` finds the ones about a topic,
-    status 'all' or a comma list (active, paused, done, dropped), workspace '*' for all."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        where = None if workspace == "*" else (workspace or agent.workspace)
-        statuses = None if status == "all" else tuple(s.strip() for s in status.split(",") if s.strip())
-        db.commit()
-        return thread_service.render_list(db, thread_service.listing(db, where, statuses, query))
-
-    return _run(op)
-
-
-@lineo_tool
-def get_thread(agent_key: str, thread_id: int | None = None) -> str:
-    """A thread: goal, where we are, its tasks (done, in progress, planned), open questions, decisions,
-    the brainstorms that feed it. Defaults to the thread of your task."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        task = plan_service.get_task(db, agent.task_id) if agent.task_id else None
-        target = thread_id or (task.thread_id if task else None)
-        if target is None:
-            raise plan_service.PlanError("Your task is not on a thread: pass thread_id (see list_threads)")
-        db.commit()
-        return _with_notice(db, agent, thread_service.render(db, thread_service.get(db, target),
-                                                            task.id if task else None))
-
-    return _run(op)
-
-
-@lineo_tool
 def update_thread(agent_key: str, thread_id: int | None = None, summary: str | None = None,
                   goal: str | None = None, status: str | None = None, title: str | None = None,
-                  notes: list[NewThreadNote] | None = None) -> str:
+                  notes: list[NewThreadNote] | None = None, planned: list[NewActivity] | None = None) -> str:
     """Keep a thread current (the one of your task by default): `summary` is "where we are" — what the line
     has done and decided, what is missing; write it when you finish one of its tasks. `notes` adds open
-    questions or decisions; `status`: active, paused, done, dropped."""
+    questions or decisions, `planned` tasks still to do at the end of the line; `status`: active, paused,
+    done, dropped."""
 
     def op(db: Session) -> str:
         agent = plan_service.require_agent(db, agent_key)
@@ -637,42 +536,10 @@ def update_thread(agent_key: str, thread_id: int | None = None, summary: str | N
         changes = [f"{name} saved" for name in fields]
         if notes:
             changes.append(f"{len(notes)} note{'' if len(notes) == 1 else 's'} added")
+        if planned:
+            tasks = thread_service.plan(db, thread, [p.model_dump() for p in planned], agent)
+            changes.append("planned " + ", ".join(f"#{t.id} {t.title}" for t in tasks))
         return _with_notice(db, agent, _changed(f"THREAD #{thread.id} {thread.title}", changes))
-
-    return _run(op)
-
-
-@lineo_tool
-def set_thread(agent_key: str, thread_id: int | None, task_id: int | None = None) -> str:
-    """Put a task (yours by default) on a thread — you get the thread's context; thread_id=None takes it off."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        target = task_id or agent.task_id
-        if target is None:
-            raise plan_service.PlanError("You are not on a task: pass task_id")
-        task = thread_service.set_thread(db, plan_service.get_task(db, target), thread_id, agent)
-        if task.thread_id is None:
-            return _with_notice(db, agent, f"Task #{task.id} '{task.title}' is off any thread.")
-        return _with_notice(db, agent, thread_service.context_for(db, task))
-
-    return _run(op)
-
-
-@lineo_tool
-def plan_tasks(agent_key: str, tasks: list[NewActivity], thread_id: int | None = None) -> str:
-    """Add planned tasks (still to do, nobody on them yet) at the end of a thread's line (your task's by default)."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        current = plan_service.get_task(db, agent.task_id) if agent.task_id else None
-        target = thread_id or (current.thread_id if current else None)
-        if target is None:
-            raise plan_service.PlanError("Pass thread_id (your task is not on a thread)")
-        thread = thread_service.get(db, target)
-        planned = thread_service.plan(db, thread, [t.model_dump() for t in tasks], agent)
-        return _with_notice(db, agent, f"Planned on THREAD #{thread.id} {thread.title}: "
-                            + ", ".join(f"#{t.id} {t.title}" for t in planned) + ".")
 
     return _run(op)
 
@@ -683,40 +550,13 @@ class NewPageItem(BaseModel):
 
 
 @lineo_tool
-def search_pages(agent_key: str, query: str | None = None, workspace: str | None = None) -> str:
-    """KNOWLEDGE PAGES: what the project knows, by topic (a component, a concept, a choice). Find the
-    ones about `query` (all pages without it); workspace '*' for all."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        where = None if workspace == "*" else (workspace or agent.workspace)
-        db.commit()
-        return knowledge_service.render_list(db, knowledge_service.listing(db, where, query))
-
-    return _run(op)
-
-
-@lineo_tool
-def get_page(agent_key: str, page_id: int) -> str:
-    """A knowledge page: what it is, how it works, decisions with their why, pitfalls, where it lives in
-    the code, open questions — with item ids and the tasks they come from."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        db.commit()
-        return _with_notice(db, agent, knowledge_service.render(db, knowledge_service.get(db, page_id)))
-
-    return _run(op)
-
-
-@lineo_tool
 def update_page(agent_key: str, page_id: int | None = None, title: str | None = None, what: str | None = None,
                 how: str | None = None, add: list[NewPageItem] | None = None, resolve: list[int] | None = None,
                 remove: list[int] | None = None, change: str | None = None, brainstorm_id: int | None = None) -> str:
     """Keep a knowledge page current — usually when you finish a task (Lineo proposes the related pages).
     Change ONLY what changed: `what` (what it is) / `how` (how it works now) rewrite those parts; `add`
     decisions (with their why), pitfalls, code pointers, open questions; `resolve` closes items (answered
-    questions, fixed pitfalls), `remove` deletes wrong ones (ids from get_page). No page_id + a `title`
+    questions, fixed pitfalls), `remove` deletes wrong ones (ids from open_item). No page_id + a `title`
     starts a page for a new topic. Items are sourced to your task (and `brainstorm_id` if from a discussion)."""
 
     def op(db: Session) -> str:
@@ -731,62 +571,10 @@ def update_page(agent_key: str, page_id: int | None = None, title: str | None = 
 
 
 @lineo_tool
-def export_pages(agent_key: str, page_id: int | None = None, workspace: str | None = None) -> str:
-    """Knowledge pages as Markdown (one page, or all of the workspace) — e.g. to write them into the
-    repository (docs/knowledge/<slug>.md) when the human asks."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        db.commit()
-        if page_id is not None:
-            page = knowledge_service.get(db, page_id)
-            return f"<!-- file: docs/knowledge/{knowledge_service.slug(page.title)}.md -->\n" + knowledge_service.markdown(db, page)
-        where = None if workspace == "*" else (workspace or agent.workspace)
-        return "\n".join(f"<!-- file: docs/knowledge/{knowledge_service.slug(p.title)}.md -->\n" + knowledge_service.markdown(db, p)
-                         for p in knowledge_service.listing(db, where)) or "No pages."
-
-    return _run(op)
-
-
-@lineo_tool
-def link_brainstorm(agent_key: str, brainstorm_id: int | None, task_id: int | None = None) -> str:
-    """Link a task (yours by default) to the brainstorm it came out of, when the human tells you which one;
-    brainstorm_id=None unlinks it."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        target = task_id or agent.task_id
-        if target is None:
-            raise plan_service.PlanError("You are not on a task: pass task_id")
-        task = brainstorm_service.link_task(db, plan_service.get_task(db, target), brainstorm_id, agent)
-        if task.brainstorm_id is None:
-            return _with_notice(db, agent, f"Task #{task.id} '{task.title}' is no longer linked to a brainstorm.")
-        brainstorm = brainstorm_service.get(db, task.brainstorm_id)
-        return _with_notice(db, agent, f"Task #{task.id} '{task.title}' now comes out of brainstorm "
-                                       f"#{brainstorm.id} {brainstorm_service.title_of(brainstorm)}.")
-
-    return _run(op)
-
-
-@lineo_tool
-def join_brainstorm(agent_key: str, brainstorm_id: int) -> str:
-    """Resume an earlier brainstorm ("let's pick up the discussion on X"): you get its notes, and the
-    conversation from the latest request on (outside tasks) is added to it. A brainstorm you just opened
-    with open_brainstorm moves into it."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        brainstorm = brainstorm_service.join(db, agent, brainstorm_id)
-        return "Joined.\n" + brainstorm_service.render(db, brainstorm)
-
-    return _run(op)
-
-
-@lineo_tool
 def log_progress(agent_key: str, note: str, activity_id: int | None = None) -> str:
     """Write a short progress note on your current activity (what you did, what's next, caveats).
 
-    Notes are your working memory: you get them back from my_status and get_activity,
+    Notes are your working memory: you get them back from my_status and open_item,
     e.g. after your context is compacted, and the human sees them live.
     """
 
@@ -806,14 +594,15 @@ def log_progress(agent_key: str, note: str, activity_id: int | None = None) -> s
 
 @lineo_tool
 def my_status(agent_key: str) -> str:
-    """Where you are: your task, current activity with its notes, holds, completed work, your to-do list."""
+    """Where you are: your task, current activity with its notes, holds, completed work, your to-do list, the
+    other agents on the task (with their keys), unread messages and what changed in the task."""
 
     def op(db: Session) -> str:
         agent = plan_service.require_agent(db, agent_key)
         db.commit()
         status = plan_service.render_agent_status(db, agent)
-        notice = plan_service.pending_notice(db, agent)
-        return f"{status}\n\n{notice}" if notice else status
+        parts = [status, plan_service.render_agents(db, agent), plan_service.pending_notice(db, agent)]
+        return "\n\n".join(p for p in parts if p)
 
     return _run(op)
 
@@ -871,52 +660,6 @@ def send_message(agent_key: str, body: str, to_agent_key: str | None = None, act
             to_id = target.id
         plan_service.send_message(db, agent.task_id, body, sender=agent, to_agent_id=to_id, activity_id=activity_id)
         return _with_notice(db, agent, "Sent.")
-
-    return _run(op)
-
-
-@lineo_tool
-def read_messages(agent_key: str) -> str:
-    """Read your unread messages (from the human and the other agents) and any task changes."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        return plan_service.pending_notice(db, agent) or "Nothing new."
-
-    return _run(op)
-
-
-@lineo_tool
-def list_agents(agent_key: str) -> str:
-    """List the agents on your task, with their keys and current activity."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_task_agent(db, agent_key)
-        agents = db.query(Agent).filter(Agent.task_id == agent.task_id).order_by(Agent.id).all()
-        by_id = {a.id: a for a in agents}
-        lines = []
-        for a in agents:
-            parent = f" (sub of {by_id[a.parent_agent_id].name})" if a.parent_agent_id in by_id else ""
-            current = f" on #{a.current_activity_id}" if a.current_activity_id else ""
-            me = " ← you" if a.id == agent.id else ""
-            lines.append(f"{a.key} · {a.name}{parent} · {a.status}{current}{me}")
-        db.commit()
-        return "\n".join(lines)
-
-    return _run(op)
-
-
-@lineo_tool
-def get_changes(agent_key: str, since_version: int) -> str:
-    """List what changed in your task's activities after `since_version`."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_task_agent(db, agent_key)
-        task = plan_service.get_task(db, agent.task_id)
-        changes = plan_service.changes_since(db, task.id, since_version)
-        if not any(changes.values()):
-            return f"No changes since version {since_version} (current {task.version})."
-        return plan_service.render_changes(changes) + f"\n(current version {task.version})"
 
     return _run(op)
 

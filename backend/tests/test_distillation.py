@@ -56,7 +56,7 @@ async def test_a_long_discussion_is_distilled_once_when_the_agent_stops(client):
                             notes=[{"kind": "decision", "text": "both the human and agents create threads"},
                                    {"text": "a thread is a metro line of tasks"}])
         assert f"answered #{question_id}; superseded #{idea_id}" in second
-        whole = await call("get_brainstorm", brainstorm_id=brainstorm_id)
+        whole = await call("open_item", ref=f"b{brainstorm_id}")
         assert f"[#{question_id}] who creates the threads? (answered)" in whole
         assert f"[#{idea_id}] a thread is a line of work (superseded)" in whole
         wrong = await call("note_ideas", brainstorm_id=brainstorm_id, resolve=[idea_id])
@@ -77,7 +77,7 @@ async def test_another_brainstorm_and_tasks_ask_to_distill_what_they_leave(clien
         await call("open_brainstorm", topic="pricing for teams and seats")
         hook(client, "Stop", transcript=[{"kind": "text", "text": "Per-seat pricing could work for teams."}])
         exchange(client, "what about seats for small teams pricing?", "A free tier for small teams.")
-        assert "No brainstorms" in await call("list_brainstorms")  # untitled and without notes: provisional
+        assert "No brainstorms" in await call("search", kind="brainstorms")  # untitled and without notes: provisional
         # another discussion: the pricing one left behind should be distilled
         hook(client, "UserPromptSubmit", prompt="/brainstorm the board UI refresh")
         assert "The conversation left this discussion" in await call("open_brainstorm", topic="the board UI refresh")

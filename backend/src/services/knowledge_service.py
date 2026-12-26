@@ -92,7 +92,7 @@ def update_page(
     if page_id is None:
         title = (title or "").strip()[:255]
         if not title:
-            raise PlanError("A new page needs a title (or pass page_id to update one: see search_pages)")
+            raise PlanError("A new page needs a title (or pass page_id to update one: see search)")
         page = KnowledgePage(title=title, workspace=agent.workspace or (task.workspace if task else None),
                              created_at=now, updated_at=now)
         db.add(page)
@@ -233,7 +233,7 @@ def context_for(db: Session, task: Task) -> str | None:
     pages = for_task(db, task)
     if not pages:
         return None
-    return ("Knowledge that may apply (decisions, pitfalls, code — get_page for the whole page):\n"
+    return ("Knowledge that may apply (decisions, pitfalls, code — open_item('p<id>') for the whole page):\n"
             + "\n".join(brief(db, p) for p in pages))
 
 

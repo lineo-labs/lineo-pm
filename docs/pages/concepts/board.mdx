@@ -37,7 +37,7 @@ Lineo labels each task automatically from the agents working on it — nobody ha
 | `client` | the agent client: `claude`, `opencode`, … |
 | `session` | the client session ids that worked on the task (a subagent counts under its master's session); click it in the task view to copy it, e.g. for `claude --resume <id>` |
 
-Cards show the branch and the model. Use the **branch** menu in the board header — or click a branch chip on a card — to see only the work of that branch (a thread shows if any of its tasks is on it). Agents can filter too: `list_tasks(branch=…)`, and see finished work with `list_tasks(status="finished", since="2026-12-01")`.
+Cards show the branch and the model. Use the **branch** menu in the board header — or click a branch chip on a card — to see only the work of that branch (a thread shows if any of its tasks is on it). Agents can filter too: `search(branch=…)`, and see finished work with `search(status="finished", since="2026-12-01")`.
 
 ## Time
 

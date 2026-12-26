@@ -368,7 +368,7 @@ def suggestion(db: Session, task: Task) -> str | None:
     if not found:
         return None
     names = "; ".join(f"#{t.id} {t.title}" + (f" (goal: {t.goal[:80]})" if t.goal else "") for t in found)
-    return (f"This task may be part of thread {names}. If it is, call set_thread(thread_id={found[0].id}) — "
+    return (f"This task may be part of thread {names}. If it is, call update_task(thread_id={found[0].id}) — "
             "you'll get the thread's goal, summary and other tasks.")
 
 

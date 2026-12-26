@@ -13,7 +13,7 @@ MCP tools are called **by the agent**, when it decides to. That is the right cha
 Hooks are called **by the client**, on every event, whether the agent wants it or not. They are how Lineo:
 
 - sees what agents do (tool calls, subagents, to-do lists, transcript, tokens),
-- files the conversation — under the task and activity of the moment, or the session's brainstorm outside tasks,
+- files the conversation — under the task and activity of the moment, or the brainstorm you opened with `/brainstorm`,
 - pushes changes into a running agent (`additionalContext` after each tool call),
 - asks for what agents forget — distilling a discussion, keeping a thread or a page current,
 - enforces holds (`PreToolUse` deny, `Stop` block).
@@ -21,10 +21,9 @@ Hooks are called **by the client**, on every event, whether the agent wants it o
 ## Hook flow
 
 ```
-human writes      ──► UserPromptSubmit ──► on a task: filed under it · outside: the session's brainstorm
-                                         (continued if on topic, a new one otherwise)
-                                       ──► a new discussion like an earlier one? → [LINEO] join_brainstorm hint
-                                       ──► topic changed? → ask to distill the discussion left behind
+human writes      ──► UserPromptSubmit ──► on a task: filed under it · outside: the brainstorm you opened,
+                                         if any (never a new one)
+                                       ──► brainstorm idle for 3 hours? → ask to distill what was left behind
 agent calls a tool ──► PreToolUse  ──► hold? ── yes ──► deny with the reason (wait_for_human)
                                          └─ no ──► tool runs
                    ──► PostToolUse ──► log tool call, to-do list, transcript, tokens

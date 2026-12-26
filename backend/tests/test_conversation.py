@@ -1,4 +1,4 @@
-"""Session conversation filed under tasks and activities, and read back with get_conversation."""
+"""Session conversation filed under tasks and activities, and read back with open_item."""
 
 from datetime import datetime
 
@@ -51,16 +51,16 @@ async def test_conversation_follows_tasks_and_activities(client):
         hook(client, "UserPromptSubmit", prompt="Now add an import button")
         await call("start_task", title="Import button", force=True)
 
-        whole = await call("get_conversation", task_id=task_id)
+        whole = await call("open_item", conversation=True, ref=f"t{task_id}")
         assert whole.index("human: Add an export button") < whole.index("I'll look at the toolbar")
         assert whole.index(f"── #{backend} backend ──") < whole.index("Remember the CSV header") \
             < whole.index(f"── #{ui} ui ──") < whole.index("Button wired")
         assert "Reasoning about the CSV" not in whole and "import button" not in whole
-        assert "(thinking): Reasoning about the CSV" in await call("get_conversation", task_id=task_id, thinking=True)
+        assert "(thinking): Reasoning about the CSV" in await call("open_item", conversation=True, ref=f"t{task_id}", thinking=True)
 
-        one = await call("get_conversation", activity_id=backend)
+        one = await call("open_item", conversation=True, ref=f"a{backend}")
         assert "Export endpoint added" in one and "Remember the CSV header" in one and "Button wired" not in one
-        assert "human: Now add an import button" in await call("get_conversation")
+        assert "human: Now add an import button" in await call("open_item", conversation=True)
 
     events = client.get(f"/api/tasks/{task_id}/conversation").json()
     assert [e["type"] for e in events][:2] == ["prompt", "said"] and events[1]["payload"]["uuid"] == "m-1"
@@ -71,7 +71,7 @@ async def test_conversation_of_a_task_without_one(client, plan):
     task, _ = plan
     hook(client, "SessionStart", source="startup")
     async with Client(mcp) as session:
-        out = text(await session.call_tool("get_conversation", {"agent_key": "sess", "task_id": task["id"]}))
-        assert out == f"No conversation recorded for task #{task['id']} demo."
-        lost = await session.call_tool("get_conversation", {"agent_key": "sess"})
+        out = text(await session.call_tool("open_item", {"agent_key": "sess", "ref": f"t{task['id']}", "conversation": True}))
+        assert out.split("\n\n")[-1] == f"No conversation recorded for task #{task['id']} demo."
+        lost = await session.call_tool("open_item", {"agent_key": "sess"})
         assert lost.is_error and "not on a task" in text(lost)

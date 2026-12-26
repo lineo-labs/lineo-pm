@@ -38,7 +38,7 @@ async def test_pages_grow_with_the_work_and_reach_the_next_agent(client):
                                   {"kind": "question", "text": "semantic matching at hundreds of tasks?"}])
         page_id = int(created.split("PAGE #")[1].split()[0])
         assert "4 items added" in created and " pitfall, #" in created and "weighted by rarity" not in created
-        assert f"← task #{first}" in await call("get_page", page_id=page_id)
+        assert f"← task #{first}" in await call("open_item", ref=f"p{page_id}")
         assert (await call("update_page", page_id=page_id)).is_error  # nothing to change
 
         # the next related task gets the essentials, and is asked to update the page when done
@@ -50,7 +50,7 @@ async def test_pages_grow_with_the_work_and_reach_the_next_agent(client):
         done = await call("finish_task", key="later", summary="branch adds a bonus", force=True)
         assert f"page #{page_id} Similar task matching" in done
 
-        page = await call("get_page", page_id=page_id)
+        page = await call("open_item", ref=f"p{page_id}")
         question = int(page.split("❓ [#")[1].split("]")[0])
         updated = await call("update_page", key="later", page_id=page_id, resolve=[question],
                              add=[{"kind": "decision", "text": "same branch: +0.05"}], change="branch bonus")
@@ -58,16 +58,14 @@ async def test_pages_grow_with_the_work_and_reach_the_next_agent(client):
         page = await call("open_item", ref=f"p{page_id}")
         assert "(closed)" in page and f"Shaped by tasks: #{first}, #{second}" in page
 
-        found = await call("search_pages", query="matching rarity")
+        found = await call("search", kind="pages", query="matching rarity")
         assert f"#{page_id} Similar task matching — 5 items" in found
-        exported = await call("export_pages", page_id=page_id)
-        assert exported.startswith("<!-- file: docs/knowledge/similar-task-matching.md -->\n# Similar task matching")
 
     detail = client.get(f"/api/knowledge/{page_id}").json()
     assert [r["change"] for r in detail["revisions"]][0] == "branch bonus" and len(detail["revisions"]) == 2
     assert [t["id"] for t in detail["task_list"]] == [first, second]
     md = client.get(f"/api/knowledge/{page_id}/markdown").text
-    assert "## Decisions" in md and "- no embeddings: unstable with few tasks — task #%d" % first in md
+    assert md.startswith("# Similar task matching") and "## Decisions" in md and "- no embeddings: unstable with few tasks — task #%d" % first in md
     assert "semantic matching" not in md  # answered questions leave the exported page
     assert "## Similar task matching" in client.get("/api/knowledge/export.md").text
     assert [p["id"] for p in client.get(f"/api/tasks/{second}/pages").json()] == [page_id]

@@ -257,7 +257,7 @@ def _on_stop(db: Session, agent: Agent, event: str, payload: dict) -> dict:
                 reasons.append(f"You still own in-progress Lineo activities: {titles}. Call `complete_activity` "
                                "(or `update_activity` with status 'blocked' and a note) before stopping.")
             elif agent.parent_agent_id is None and plan_service.next_activity(db, task.id) is not None:
-                reasons.append("Your Lineo task still has open activities. Continue with `next_activity`, "
+                reasons.append("Your Lineo task still has open activities. Continue with `claim_activity`, "
                                "`finish_task` if the work is complete, or tell the human why you stop via "
                                "`send_message`.")
         if not reasons and not already_blocked and event == "Stop":

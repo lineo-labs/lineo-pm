@@ -167,7 +167,7 @@ def test_notice_is_a_diff_unless_many_changes(db):
     agent = agent_on(db, "s1", task)
     ps.edit_activity(db, b, {"description": "use postgres"})
     notice = ps.pending_notice(db, agent)
-    assert "use postgres" in notice and "get_task" in notice
+    assert "use postgres" in notice and "open_item" in notice
     assert "TASK #" not in notice  # no full task for a small change
     for i in range(ps.FULL_TASK_THRESHOLD + 1):
         ps.create_activity(db, task.id, f"n{i}")
@@ -209,3 +209,20 @@ def test_finish_counts_blocked_as_open(db):
     ps.claim_activity(db, agent, b.id)
     ps.edit_activity(db, b, {"status": "blocked"}, agent=agent)
     assert [x.id for x in ps.unfinished_activities(db, agent)] == [b.id]
+
+
+def test_status_lists_the_other_agents_still_at_work(db):
+    task, _ = make_task(db)
+    me, other, gone = (agent_on(db, key, task) for key in ("me", "other", "gone"))
+    ps.set_agent_status(db, gone, "done")
+    listed = ps.render_agents(db, me)
+    assert "other" in listed and "gone" not in listed and "- me " not in listed
+    ps.set_agent_status(db, other, "done")
+    assert ps.render_agents(db, me) is None
+
+
+def test_claiming_without_an_id_goes_to_the_next_free_activity(db):
+    task, (a, b, c) = make_task(db)
+    first, second = agent_on(db, "s1", task), agent_on(db, "s2", task)
+    assert [ps.claim_next(db, x).id for x in (first, second, first)] == [a.id, b.id, c.id]
+    assert ps.claim_next(db, second) is None

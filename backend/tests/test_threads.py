@@ -32,14 +32,14 @@ async def test_an_agent_works_along_a_thread(client):
                              task_ids=[first], planned=[{"title": "Knowledge pages"}, {"title": "Wiki export"}])
         thread_id = int(started.split("THREAD #")[1].split()[0])
         assert f"#{first} Conversation per task (done)" in started and "Knowledge pages (todo)" in started
-        whole = await call("get_thread", thread_id=thread_id)
+        whole = await call("open_item", ref=f"th{thread_id}")
         assert f"✓ #{first} Conversation per task — done" in whole and "requests and replies kept per task" in whole
         assert "○" in whole and "Knowledge pages — todo" in whole
 
         # new work that looks part of the thread gets a hint; with thread_id it gets the context
         hinted = await call("start_task", title="Compile knowledge pages for the memory", force=True)
-        assert f"set_thread(thread_id={thread_id})" in hinted
-        joined = await call("set_thread", thread_id=thread_id)
+        assert f"update_task(thread_id={thread_id})" in hinted
+        joined = await call("update_task", thread_id=thread_id)
         assert "Goal: a new agent finds the why of past work" in joined and "← this task" in joined
 
         finished = await call("finish_task", summary="pages compiled on finish", force=True)
@@ -48,11 +48,18 @@ async def test_an_agent_works_along_a_thread(client):
                              notes=[{"kind": "question", "text": "Markdown or HTML export?"},
                                     {"kind": "decision", "text": "pages are compiled by the finishing agent"}])
         assert "summary saved; 2 notes added" in updated and "Markdown" not in updated
-        whole = await call("get_thread", thread_id=thread_id)
+        whole = await call("open_item", ref=f"th{thread_id}")
         assert "Where we are: Conversation and pages done" in whole and "❓ Markdown or HTML export?" in whole
 
-        listed = await call("list_threads")
-        assert f"#{thread_id} Lineo as a memory — active, 2 done · 0 now · 2 planned" in listed
+        assert (await call("update_task")).is_error  # nothing to change
+        assert (await call("update_task", thread_id=0, brainstorm_id=999)).is_error  # and nothing half done
+        assert "← this task" in await call("open_item", ref="t")
+        assert "is off any thread" in await call("update_task", thread_id=0)
+        assert "← this task" in await call("update_task", thread_id=thread_id)
+        assert "planned #" in await call("update_thread", thread_id=thread_id, planned=[{"title": "Search in pages"}])
+
+        listed = await call("search", kind="threads")
+        assert f"#{thread_id} Lineo as a memory — active, 2 done · 0 now · 3 planned" in listed
 
         # a later session picks up a planned task and gets the thread with it
         planned = next(t for t in client.get(f"/api/threads/{thread_id}").json()["tasks"] if t["title"] == "Wiki export")
@@ -62,7 +69,7 @@ async def test_an_agent_works_along_a_thread(client):
 
     detail = client.get(f"/api/threads/{thread_id}").json()
     assert [t["title"] for t in detail["tasks"]] == ["Conversation per task", "Knowledge pages", "Wiki export",
-                                                     "Compile knowledge pages for the memory"]
+                                                     "Compile knowledge pages for the memory", "Search in pages"]
     assert detail["summary_by_agent_id"] is not None and detail["open_questions"] == 1
     card = next(t for t in client.get("/api/tasks").json() if t["id"] == first)
     assert card["thread_id"] == thread_id and card["thread_title"] == "Lineo as a memory"
@@ -141,7 +148,7 @@ async def test_a_thread_gathers_the_pages_its_tasks_wrote(client):
         ended = client.get(f"/api/tasks/{task}").json()["updated_at"]
         client.post(f"/api/threads/{thread}/tasks", json={"task_id": task})
         assert [p["title"] for p in client.get(f"/api/threads/{thread}/pages").json()] == ["Sessions", "Authentication"]
-        seen = await call("get_thread", thread_id=thread)
+        seen = await call("open_item", ref=f"th{thread}")
         assert "Knowledge its tasks wrote:" in seen and "Authentication" in seen and "Billing" not in seen
 
         # filing finished work (and taking it back) doesn't change when it ended; open work counts as touched

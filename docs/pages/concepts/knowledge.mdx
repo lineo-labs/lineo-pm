@@ -29,7 +29,7 @@ Every call is a revision: the page keeps its history (who, from which task, what
 
 ## Read by agents, when they start
 
-An agent starting or joining a task gets the essentials of the related pages — what it is, decisions, pitfalls, code — so it builds on what is known instead of rediscovering it. `search_pages` and `get_page` give the rest.
+An agent starting or joining a task gets the essentials of the related pages — what it is, decisions, pitfalls, code — so it builds on what is known instead of rediscovering it. `search` and `open_item` give the rest.
 
 ## In the UI
 
@@ -37,4 +37,4 @@ An agent starting or joining a task gets the essentials of the related pages —
 
 ## Markdown
 
-Every page exports to Markdown (*Copy Markdown*, *Download*), and *Export Markdown* gives all pages of the workspace in one file (`GET /api/knowledge/export.md`). Agents can write them into the repository with `export_pages` — each page comes with its file name, `docs/knowledge/<slug>.md`.
+Every page exports to Markdown (*Copy Markdown*, *Download*), and *Export Markdown* gives all pages of the workspace in one file (`GET /api/knowledge/export.md`). One page is at `GET /api/knowledge/{id}/markdown`: ask an agent to save it into the repository if you want it there.

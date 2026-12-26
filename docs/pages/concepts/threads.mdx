@@ -27,12 +27,12 @@ A **thread** is a line of work toward a goal — "make Lineo a memory", "OpenCod
 
 ## Why: no task is an island
 
-An agent working on a task of a thread gets the thread with it — when it starts the task, joins it from another session, calls `get_task`, or after a context compaction: the goal, where we are, the other stops with what they produced, the open questions and decisions. When it finishes, `finish_task` reminds it to update the thread's summary (`update_thread`).
+An agent working on a task of a thread gets the thread with it — when it starts the task, joins it from another session, calls `open_item`, or after a context compaction: the goal, where we are, the other stops with what they produced, the open questions and decisions. When it finishes, `finish_task` reminds it to update the thread's summary (`update_thread`).
 
 ## How tasks get on a thread
 
 - **You**: on the board, drag the card of a task onto a thread of the same workspace (or use *Add to a thread* on the card); on the thread page, *Add a planned task…* or *Add an existing task*; in a task, *Add to a thread* (or *New thread with this task*). Reorder the line or take a task off it — it stays on the board.
-- **The agent**: `start_task(thread_id=…)`, `set_thread(thread_id=…)`, `plan_tasks(…)`. When new work looks part of an active thread (its title, goal and task titles), `start_task` says so and the agent decides.
+- **The agent**: `start_task(thread_id=…)`, `update_task(thread_id=…)`, `update_thread(planned=…)`. When new work looks part of an active thread (its title, goal and task titles), `start_task` says so and the agent decides.
 - **From a brainstorm**: *Turn into a thread* — the ideas you pick become planned tasks, its open questions and decisions move to the thread, the tasks that already came out of it join the line.
 
 Both you and agents can open threads (`start_thread`): agents do it when you ask, or when work clearly grows beyond one task.

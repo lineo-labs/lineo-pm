@@ -16,13 +16,13 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
-from src.db.models import Agent, Brainstorm, BrainstormNote, KnowledgePage, PageItem, Project, Thread, ThreadNote
+from src.db.models import Agent, Brainstorm, BrainstormNote, KnowledgePage, PageItem, Project, Task, Thread, ThreadNote
 from src.services import brainstorm_service, knowledge_service, plan_service, thread_service, usage_service
 from src.services.plan_service import PlanError
 
 MAP_BUDGET = 500
 MAX_ABOUT = 400
-REF = re.compile(r"^(th|t|a|b|p)[\s#:_-]*(\d+)$")
+REF = re.compile(r"^(th|t|a|b|p)[\s#:_-]*(\d*)$")
 
 
 @dataclass
@@ -76,7 +76,8 @@ def rules(agent: Agent) -> str:
     """How to use Lineo, injected at session start. Every session pays for it: keep it short."""
     return (
         f"LINEO is this project's memory and board. Your agent_key is '{agent.key}': pass it to every Lineo tool.\n"
-        "- CONTEXT: before re-reading the project or asking the human again, `open_item` what your request needs.\n"
+        "- CONTEXT: before re-reading the project or asking the human again, `open_item` what your request "
+        "needs; `search` finds what the map leaves out.\n"
         "- WORK (editing files, commands that change things) goes on a TASK: `join_task` if an open one matches (it "
         "also resumes or reopens it), otherwise `start_task` with a title and the first activities. Questions need "
         "no task: just answer.\n"
@@ -128,7 +129,7 @@ def _open_tasks(db: Session, workspace: str | None) -> _Section:
         progress = f" {done}/{len(activities)}" if activities else ""
         lines.append(f"  t{task.id} {_short(task.title, 90)} — {task.status}{progress}"
                      f"  {_cost(plan_service.render_task(db, task))}")
-    return _Section("OPEN TASKS", lines, "list_tasks", len(tasks))
+    return _Section("OPEN TASKS", lines, "search(kind='tasks')", len(tasks))
 
 
 def _threads(db: Session, workspace: str | None) -> _Section:
@@ -141,7 +142,7 @@ def _threads(db: Session, workspace: str | None) -> _Section:
         where = _short(thread.summary or thread.goal, 140)
         lines.append(f"  th{thread.id} {_short(thread.title, 80)} — {done}/{len(tasks)} tasks done"
                      f"{': ' + where if where else ''}  {_cost(thread_service.render(db, thread))}")
-    return _Section("LINES OF WORK", lines, "list_threads", len(threads))
+    return _Section("LINES OF WORK", lines, "search(kind='threads')", len(threads))
 
 
 def _finished(db: Session, workspace: str | None) -> _Section:
@@ -155,7 +156,7 @@ def _discussions(db: Session, workspace: str | None) -> _Section:
     items = [b for b in brainstorm_service.listing(db, workspace) if b.status == "open" and b.title]
     lines = [f"  b{b.id} {_short(b.title, 90)} ({b.updated_at:%Y-%m-%d})  {_cost(brainstorm_service.render(db, b))}"
              for b in items[:3]]
-    return _Section("DISCUSSIONS", lines, "list_brainstorms", len(items))
+    return _Section("DISCUSSIONS", lines, "search(kind='brainstorms')", len(items))
 
 
 def _decisions(db: Session, workspace: str | None) -> _Section:
@@ -187,7 +188,7 @@ def _decisions(db: Session, workspace: str | None) -> _Section:
 def _pages(db: Session, workspace: str | None) -> _Section:
     pages = sorted(knowledge_service.listing(db, workspace), key=lambda p: p.updated_at, reverse=True)
     lines = [f"  p{p.id} {_short(p.title, 80)}  {_cost(knowledge_service.render(db, p))}" for p in pages[:20]]
-    return _Section("KNOWLEDGE", lines, "search_pages(query)", len(pages))
+    return _Section("KNOWLEDGE", lines, "search(query)", len(pages))
 
 
 def render_map(db: Session, workspace: str | None, budget: int = MAP_BUDGET) -> str:
@@ -219,35 +220,126 @@ def render_map(db: Session, workspace: str | None, budget: int = MAP_BUDGET) -> 
 
 # --------------------------------------------------------------------------- opening an entry
 
-def open_item(db: Session, ref: str, conversation: bool = False) -> str:
-    """Any entry of the map by its reference; `conversation` adds the messages it comes from."""
-    match = REF.match((ref or "").strip().lower())
-    if match is None:
+def _own(db: Session, kind: str | None, agent: Agent | None) -> tuple[str, int]:
+    """What a reference without a number means: the agent's task (or its thread), or its current brainstorm."""
+    task = db.get(Task, agent.task_id) if agent and agent.task_id else None
+    if kind in (None, "t") and task:
+        return "t", task.id
+    if kind == "th" and task and task.thread_id:
+        return "th", task.thread_id
+    if kind in (None, "b") and agent:
+        brainstorm = brainstorm_service.current(db, agent)
+        if brainstorm:
+            return "b", brainstorm.id
+    raise PlanError({"th": "Your task is not on a thread", "b": "No current brainstorm"}.get(
+        kind, "You are not on a task") + ": pass a ref with its number (search finds it)")
+
+
+def _task(db: Session, task: Task, agent: Agent | None) -> str:
+    text = plan_service.render_task(db, task)
+    if task.summary:
+        text += f"\nOutcome: {task.summary}"
+    sessions = plan_service.task_sessions(db, task)
+    if len(sessions) > 1 or (sessions and agent and sessions[0]["session"] != plan_service.root_session(db, agent)):
+        text += "\n" + plan_service.render_sessions(sessions)
+    if agent and task.id == agent.task_id:
+        agent.last_seen_version = task.version
+        thread = thread_service.context_for(db, task)
+        if thread:
+            text += "\n\n" + thread
+    elif task.thread_id:  # someone else's task: where its line is, not all of it
+        thread = db.get(Thread, task.thread_id)
+        if thread:
+            text += f"\nThread: th{thread.id} {thread.title}"
+    return text
+
+
+def open_item(db: Session, ref: str | None, conversation: bool = False, thinking: bool = False,
+              agent: Agent | None = None) -> str:
+    """Any entry by its reference (the agent's own without one); `conversation` adds the messages it comes from."""
+    match = REF.match((ref or "").strip().lower()) if ref else None
+    if ref and (match is None or (not match.group(2) and match.group(1) in "ap")):
         raise PlanError(f"Unknown reference '{ref}': use t12 (task), a40 (activity), th3 (thread), "
                         "b28 (brainstorm) or p11 (page)")
-    kind, item_id = match.group(1), int(match.group(2))
+    if match and match.group(2):
+        kind, item_id = match.group(1), int(match.group(2))
+    else:
+        kind, item_id = _own(db, match.group(1) if match else None, agent)
     if kind == "b":
-        return brainstorm_service.render(db, brainstorm_service.get(db, item_id), conversation)
+        return brainstorm_service.render(db, brainstorm_service.get(db, item_id), conversation, thinking)
     if kind == "p":
         text = knowledge_service.render(db, knowledge_service.get(db, item_id))
     elif kind == "th":
-        text = thread_service.render(db, thread_service.get(db, item_id))
+        text = thread_service.render(db, thread_service.get(db, item_id), agent.task_id if agent else None)
     elif kind == "a":
         activity = plan_service.get_activity(db, item_id)
         text = plan_service.render_activity_detail(db, activity)
         if conversation:
             task = plan_service.get_task(db, activity.task_id)
-            events = plan_service.conversation(db, task.id, activity.id)
+            events = plan_service.conversation(db, task.id, activity.id, thinking)
             text += "\n\n" + plan_service.render_conversation(db, task, events, activity)
         return text
     else:
         task = plan_service.get_task(db, item_id)
-        text = plan_service.render_task(db, task)
-        if task.summary:
-            text += f"\nOutcome: {task.summary}"
+        text = _task(db, task, agent)
         if conversation:
-            text += "\n\n" + plan_service.render_conversation(db, task, plan_service.conversation(db, task.id))
+            events = plan_service.conversation(db, task.id, None, thinking)
+            text += "\n\n" + plan_service.render_conversation(db, task, events)
         return text
     if conversation:
         text += "\n\nIt has no conversation of its own: open the tasks or brainstorms it refers to (t…, b…)."
     return text
+
+
+# --------------------------------------------------------------------------- finding entries
+
+SEARCH_KINDS = ("tasks", "threads", "brainstorms", "pages")
+SEARCH_ALL_LIMIT = 8  # per kind, when looking through all of them
+
+
+def search(db: Session, workspace: str | None, query: str | None = None, kind: str = "all",
+           status: str | None = None, branch: str | None = None, session: str | None = None,
+           since: datetime | None = None, until: datetime | None = None) -> str:
+    """Tasks, threads, brainstorms and pages about `query` (or all of them), each kind with its own list."""
+    kind = (kind or "all").strip().lower()
+    if kind != "all" and not kind.endswith("s"):
+        kind += "s"
+    if kind != "all" and kind not in SEARCH_KINDS:
+        raise PlanError(f"Unknown kind '{kind}': use all, {', '.join(SEARCH_KINDS)}")
+    if kind == "all" and (status or branch or session):
+        kind = "tasks"  # only tasks have them all
+    if (branch or session) and kind != "tasks":
+        raise PlanError("branch and session filter tasks only: use kind='tasks'")
+    if status and kind not in ("tasks", "threads"):
+        raise PlanError("Only tasks and threads have a status to filter by")
+    query = (query or "").strip() or None
+    every = kind == "all"
+    limit = {"limit": SEARCH_ALL_LIMIT} if every else {}
+
+    def in_time(items: list) -> list:
+        return [i for i in items if (not since or i.updated_at >= since) and (not until or i.updated_at < until)]
+
+    found = []
+    if kind in ("all", "tasks"):
+        text = plan_service.render_board(
+            db, workspace, branch=branch, statuses=plan_service.parse_statuses(status or ("all" if query else "open")),
+            session=session, since=since, until=until, query=query, **limit)
+        if not (every and text.startswith("BOARD: no ")):
+            found.append(text)
+    if kind in ("all", "threads"):
+        wanted = status or ("all" if query else "active,paused")
+        statuses = None if wanted == "all" else tuple(s.strip() for s in wanted.split(",") if s.strip())
+        items = in_time(thread_service.listing(db, workspace, statuses, query))
+        if items or not every:
+            found.append(thread_service.render_list(db, items, **limit))
+    if kind in ("all", "brainstorms"):
+        items = in_time(brainstorm_service.listing(db, workspace, query))
+        if items or not every:
+            found.append(brainstorm_service.render_list(db, items, **limit))
+    if kind in ("all", "pages"):
+        items = in_time(knowledge_service.listing(db, workspace, query))
+        if items or not every:
+            found.append(knowledge_service.render_list(db, items, **limit))
+    if not found:
+        return "Nothing found."
+    return "\n\n".join([*found, "Open one with open_item: t (task), th (thread), b (brainstorm) or p (page) + its number."])

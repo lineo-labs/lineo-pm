@@ -38,18 +38,18 @@ async def test_agent_workflow_over_mcp(client, plan):
                 "wait_for_human", "finish_task"} <= tools
 
         key = key_of(text(await session.call_tool("register_agent", {"name": "master", "workspace": "repo"})))
-        board = text(await session.call_tool("list_tasks", {"agent_key": key}))
+        board = text(await session.call_tool("search", {"agent_key": key, "kind": "tasks"}))
         assert f"#{task['id']} demo" in board
 
-        no_task = await session.call_tool("next_activity", {"agent_key": key})
+        no_task = await session.call_tool("claim_activity", {"agent_key": key})
         assert no_task.is_error and "start_task" in text(no_task)
 
         await session.call_tool("join_task", {"agent_key": key, "task_id": task["id"]})
         sub_key = key_of(text(await session.call_tool(
             "register_agent", {"name": "worker", "parent_agent_key": key})))
 
-        assert f"#{a['id']} a" in text(await session.call_tool("next_activity", {"agent_key": key}))
-        await session.call_tool("claim_activity", {"agent_key": sub_key, "activity_id": a["id"]})
+        # without an id: the first free one
+        assert f"#{a['id']} a" in text(await session.call_tool("claim_activity", {"agent_key": sub_key}))
         clash = await session.call_tool("claim_activity", {"agent_key": key, "activity_id": a["id"]})
         assert clash.is_error and "already claimed by worker" in text(clash)
 
@@ -61,10 +61,10 @@ async def test_agent_workflow_over_mcp(client, plan):
         await session.call_tool("add_activities", {"agent_key": key, "after_activity_id": c["id"],
                                                    "activities": [{"title": "f"}, {"title": "g"}]})
         await session.call_tool("send_message", {"agent_key": key, "body": "take b", "to_agent_key": sub_key})
-        inbox = text(await session.call_tool("read_messages", {"agent_key": sub_key}))
-        assert "master (to you): take b" in inbox
+        inbox = text(await session.call_tool("my_status", {"agent_key": sub_key}))
+        assert "master (to you): take b" in inbox and f"{key} · master (your master)" in inbox
 
-        rendered = text(await session.call_tool("get_task", {"agent_key": key}))
+        rendered = text(await session.call_tool("open_item", {"agent_key": key}))
         titles = [line.split("#")[1].split(" ", 1)[1] for line in rendered.splitlines() if line[:1].isdigit()]
         assert titles == ["a — worker", "e", "b", "c", "f", "g"]
 
@@ -83,19 +83,21 @@ def test_mcp_endpoint_is_mounted(client):
     assert "claim_activity" in response.text
 
 
-async def test_finish_task_lists_open_activities_and_remove_activity(client, plan):
+async def test_finish_task_lists_open_activities_and_an_activity_can_be_removed(client, plan):
     task, (a, b, c) = plan
     async with Client(mcp) as session:
         key = key_of(text(await session.call_tool("register_agent", {"workspace": "repo"})))
         await session.call_tool("join_task", {"agent_key": key, "task_id": task["id"]})
         refused = text(await session.call_tool("finish_task", {"agent_key": key, "summary": "x"}))
-        assert refused.startswith("Not finished") and f"#{b['id']} b" in refused and "remove_activity" in refused
+        assert refused.startswith("Not finished") and f"#{b['id']} b" in refused and "status 'removed'" in refused
         for activity in (a, b):
             await session.call_tool("claim_activity", {"agent_key": key, "activity_id": activity["id"]})
             await session.call_tool("complete_activity", {"agent_key": key, "activity_id": activity["id"], "result": "ok"})
-        removed = text(await session.call_tool("remove_activity", {"agent_key": key, "activity_id": c["id"],
-                                                                     "reason": "covered by b"}))
+        removal = {"agent_key": key, "activity_id": c["id"], "status": "removed"}
+        assert (await session.call_tool("update_activity", removal)).is_error  # not without a reason
+        removed = text(await session.call_tool("update_activity", {**removal, "note": "covered by b"}))
         assert removed.startswith(f"Removed #{c['id']}")
+        assert "No free activities" in text(await session.call_tool("claim_activity", {"agent_key": key}))
         assert "finished" in text(await session.call_tool("finish_task", {"agent_key": key, "summary": "all done"}))
     assert client.get(f"/api/tasks/{task['id']}").json()["status"] == "done"
     events = client.get(f"/api/tasks/{task['id']}/events").json()
