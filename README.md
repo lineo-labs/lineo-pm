@@ -86,6 +86,16 @@ You don't take notes, tag anything or keep a status file.
 - 🔌 **It isn't tied to one agent.** Claude Code, opencode and any MCP client share the same memory.
 - 🏠 **It's yours.** Self-hosted, open source, on your own database. Knowledge pages export to Markdown.
 
+### Does it help? We tried
+
+We asked the same four questions in 24 fresh Claude Code chats on this repository, half with Lineo and half without:
+
+- **Picking up the work:** with Lineo, every chat named the next step we had decided on. Without it, none did.
+- **A page we had removed on purpose:** with Lineo, every chat said so, with the reason, before planning it again. Without it, none knew.
+- **Questions the code can answer:** no difference in quality. Lineo helps with what the code doesn't say.
+
+It's a small test, on Lineo's own project, with questions we chose and graded ourselves. [Method, results and limits →](docs/memory-test/README.md)
+
 **When you don't need it:** for a small project or work that fits in one chat, a `CLAUDE.md` or `AGENTS.md` is enough. Lineo doesn't store your personal preferences across projects, and it needs a server running (Docker and a database). [More on when to choose it →](https://lineo-labs.github.io/lineo-pm/why-lineo)
 
 ## And you're in control while they run

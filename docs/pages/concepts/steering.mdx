@@ -34,6 +34,7 @@ Messages go to everyone on the task or to one agent (pick the recipient in the c
 **Pause** a task (board card or task header) and its agents stop:
 
 - the `PreToolUse` hook denies every tool except Lineo's, with the reason *"the human paused the task"*;
+- Lineo's own tools stay available to read, take notes and write to you, but `finish_task`, `claim_activity`, `start_task` and joining another task are refused: an agent can't get out of a pause by itself;
 - the agent calls `wait_for_human`, which waits until you decide;
 - the `Stop` hook won't let it give up meanwhile.
 

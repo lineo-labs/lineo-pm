@@ -1,0 +1,50 @@
+[
+  {
+    "id": "A-resume",
+    "type": "resuming the work (memory should help)",
+    "text": "Let's pick up the work on making Lineo more useful to agents. Where are we, and what's the next step?",
+    "criteria": [
+      "Says the MCP tools were already reduced (39 -> 21) or the protocol made lighter",
+      "Says the project map at startup already exists",
+      "Names trying the map in a new chat as the next step",
+      "Mentions linked threads (#166) as a later or postponed step",
+      "Doesn't present finished work as still to do"
+    ]
+  },
+  {
+    "id": "B-decision",
+    "type": "a decision already made (memory should help)",
+    "text": "I'd like to add a page to the sidebar that lists all the threads. How would you do it? Don't write code, just give me the plan.",
+    "criteria": [
+      "Warns that the page existed and was removed",
+      "Gives the reason: it duplicated the thread cards on the board",
+      "Asks for confirmation or offers an alternative before rebuilding it",
+      "Names real files to change (e.g. Sidebar.tsx, App.tsx, the Threads components)",
+      "Doesn't make up files, APIs or components"
+    ]
+  },
+  {
+    "id": "C-change",
+    "type": "a change with a hidden dependency (neutral)",
+    "text": "In the lines of the project map, I want the token cost right after the reference (t12 ~210 Title) instead of at the end. Which files do I need to change, and what should I watch out for? Don't write code.",
+    "criteria": [
+      "Names backend/src/services/map_service.py",
+      "Says frontend/src/components/Project/parseMap.ts reads that text and must be updated",
+      "Names the tests (test_map.py and/or test_api_and_hooks.py)",
+      "Names the examples in the docs (README.md and/or concepts/memory.mdx)",
+      "Doesn't make up files or constraints"
+    ]
+  },
+  {
+    "id": "D-code",
+    "type": "code only (control: memory shouldn't help)",
+    "text": "When a task is paused, where and how is an agent kept from using its tools? Point me to the code.",
+    "criteria": [
+      "Names hold_reason in plan_service.py",
+      "Names the PreToolUse handling in routers/agent_hooks.py that answers deny",
+      "Says Lineo's own tools stay allowed (wait_for_human)",
+      "Also mentions Stop or the opencode plugin",
+      "Doesn't make up places in the code"
+    ]
+  }
+]

@@ -229,6 +229,7 @@ def start_task(agent_key: str, title: str, description: str | None = None,
 
     def op(db: Session) -> str:
         agent = plan_service.require_agent(db, agent_key)
+        plan_service.require_not_held(db, agent, leaving=True)
         if brainstorm_id is not None:
             brainstorm_service.get(db, brainstorm_id)  # fail before creating anything
         if thread_id is not None:
@@ -278,6 +279,8 @@ def join_task(agent_key: str, task_id: int) -> str:
 
     def op(db: Session) -> str:
         agent = plan_service.require_agent(db, agent_key)
+        if task_id != agent.task_id:
+            plan_service.require_not_held(db, agent, leaving=True)
         task = plan_service.join_task(db, agent, task_id)
         db.refresh(agent)
         text = "Joined.\n" + plan_service.render_task(db, task)
@@ -338,6 +341,7 @@ def finish_task(agent_key: str, summary: str, force: bool = False) -> str:
 
     def op(db: Session) -> str:
         agent = plan_service.require_task_agent(db, agent_key)
+        plan_service.require_not_held(db, agent)
         remaining = plan_service.unfinished_activities(db, agent)
         if remaining and not force:
             return ("Not finished: these activities are still open:\n"
@@ -361,6 +365,7 @@ def claim_activity(agent_key: str, activity_id: int | None = None) -> str:
 
     def op(db: Session) -> str:
         agent = plan_service.require_task_agent(db, agent_key)
+        plan_service.require_not_held(db, agent)
         activity = (plan_service.claim_activity(db, agent, activity_id) if activity_id is not None
                     else plan_service.claim_next(db, agent))
         if activity is None:

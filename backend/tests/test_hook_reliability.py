@@ -107,7 +107,7 @@ def test_the_script_keeps_what_was_not_received_and_sends_only_what_is_used(line
         assert out.returncode == 0
         return out.stdout
 
-    say("perché")
+    say("café")
     lineo.status = 500
     assert run() == ""
     lineo.status = 200
@@ -116,7 +116,7 @@ def test_the_script_keeps_what_was_not_received_and_sends_only_what_is_used(line
     run()
     run()
     sent = [[e["text"] for e in p.get("transcript", [])] for p in lineo.got]
-    assert sent == [["perché"], ["perché"], ["second"], []]
+    assert sent == [["café"], ["café"], ["second"], []]
     assert "SECRET" not in json.dumps(lineo.got) and lineo.got[0]["tool_input"] == {"file_path": "a.py"}
     run("PreToolUse", tool_name="mcp__lineo__open_item")
     assert len(lineo.got) == 4  # never held: no call

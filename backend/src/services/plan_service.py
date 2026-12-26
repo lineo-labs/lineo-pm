@@ -1050,6 +1050,18 @@ def hold_reason(db: Session, agent: Agent) -> tuple[str, str] | None:
     return None
 
 
+def require_not_held(db: Session, agent: Agent, leaving: bool = False) -> None:
+    """Refuse work that would get around the human's hold.
+
+    Lineo's tools are never denied by the hooks, so the ones that move work forward check it themselves:
+    finishing a paused task, or `leaving` it for another one, would release the agent. An agent may leave
+    a task the human stopped: there is nothing left to do on it.
+    """
+    hold = hold_reason(db, agent)
+    if hold is not None and not (leaving and hold[0] == "cancelled"):
+        raise Conflict(hold[1])
+
+
 # --------------------------------------------------------------------------- agent to-do lists and transcripts
 
 TODO_STATUSES = {"pending", "in_progress", "completed", "cancelled"}
