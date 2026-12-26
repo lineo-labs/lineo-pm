@@ -15,6 +15,7 @@ import { clockTime, isTyping, timeAgo } from "../../lib/format";
 import type { Agent, AgentEvent, Brainstorm, BrainstormNote, NoteKind, Thread } from "../../lib/types";
 import { Avatar } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
+import { Markdown } from "../ui/Markdown";
 import { Modal } from "../ui/Modal";
 import { SessionChips } from "../ui/SessionChip";
 import { TaskStatusIcon } from "../ui/StatusIcon";
@@ -442,7 +443,7 @@ const Conversation = ({ events, agents }: { events: AgentEvent[] | null; agents:
         if (event.type === "thinking") {
           return (
             <li key={event.id} className="mt-3 border-l-2 border-line/10 pl-3 text-xs italic text-fg-subtle first:mt-0">
-              <span className="whitespace-pre-wrap">{text}</span>
+              <Markdown text={text} />
             </li>
           );
         }
@@ -454,11 +455,11 @@ const Conversation = ({ events, agents }: { events: AgentEvent[] | null; agents:
               <span className="text-fg-faint">{clockTime(event.ts)}</span>
             </div>
             <div
-              className={`max-w-[92%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${
-                mine ? "rounded-tr-md bg-accent text-white" : "rounded-tl-md border border-line/[0.08] bg-surface-2 text-fg"
+              className={`max-w-[92%] break-words rounded-2xl px-3 py-2 text-sm ${
+                mine ? "whitespace-pre-wrap rounded-tr-md bg-accent text-white" : "rounded-tl-md border border-line/[0.08] bg-surface-2 text-fg"
               }`}
             >
-              {text}
+              {mine ? text : <Markdown text={text} />}
             </div>
           </li>
         );
@@ -555,15 +556,23 @@ const SummaryCard = ({ summary, onSave }: { summary?: string; onSave: (summary: 
           }}
         />
       ) : (
-        <button
-          type="button"
-          onClick={() => setEditing(true)}
-          className={`group block w-full text-left text-sm ${summary ? "text-fg-muted" : "italic text-fg-faint"}`}
+        <div
+          onClick={() => window.getSelection()?.isCollapsed !== false && setEditing(true)}
+          className={`group flex cursor-text items-start gap-2 text-sm ${summary ? "text-fg-muted" : "italic text-fg-faint"}`}
           title="Click to edit"
         >
-          <span className="whitespace-pre-wrap">{summary || "Not distilled yet — the agent writes it when it distills the discussion."}</span>
-          <Icon name="pencil" size={12} className="ml-1.5 inline text-fg-faint opacity-0 transition-opacity group-hover:opacity-100" />
-        </button>
+          <div className="min-w-0 flex-1">
+            <Markdown text={summary || "Not distilled yet — the agent writes it when it distills the discussion."} />
+          </div>
+          <button
+            type="button"
+            aria-label="Edit where the discussion is"
+            className="btn-icon h-6 w-6 shrink-0 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+            onClick={() => setEditing(true)}
+          >
+            <Icon name="pencil" size={12} />
+          </button>
+        </div>
       )}
     </div>
   );
@@ -591,7 +600,7 @@ const NoteItem = ({
             {note.text}
           </a>
         ) : (
-          <span className="whitespace-pre-wrap">{note.text}</span>
+          <Markdown text={note.text} />
         )}
         {!note.agentId && <span className="ml-2 text-2xs text-fg-faint no-underline">· you</span>}
       </span>

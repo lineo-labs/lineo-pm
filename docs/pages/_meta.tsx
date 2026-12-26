@@ -25,7 +25,13 @@ const Label = ({ icon, children }: { icon: React.ReactNode; children: string }) 
 );
 
 export default {
-  index: "Home",
+  index: {
+    title: (
+      <Label icon={<I d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />}>
+        Home
+      </Label>
+    ),
+  },
 
   "why-lineo": {
     title: (

@@ -1,0 +1,264 @@
+/* The line and its stops, as in the logo: a filled stop is behind you, the one with the halo is where
+   you are, hollow and faded ones are still ahead. */
+:root {
+  --lineo: #6f5cf0;
+  --lineo-line: #cdc6fb;
+  --lineo-ahead: #e6e3f8;
+  --lineo-halo: rgba(111, 92, 240, 0.18);
+  --lineo-bg: #fff;
+}
+.dark {
+  --lineo: #a397ff;
+  --lineo-line: #4d439a;
+  --lineo-ahead: #2b2845;
+  --lineo-halo: rgba(163, 151, 255, 0.22);
+  --lineo-bg: #09090b;
+}
+
+.lineo-logo { height: 30px; width: auto; color: #1d1a3a; }
+.dark .lineo-logo { color: #f2f0ff; }
+.lineo-logo-dot { fill: var(--lineo); }
+
+/* ---- page: the line of the logo, drawn by ScrollLine while the page is read */
+.lineo-line {
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+  overflow: visible;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.lineo-line .track { fill: none; stroke: var(--lineo-ahead); stroke-width: 2; stroke-linecap: round; }
+.lineo-line rect.read {
+  fill: var(--lineo);
+  transform: scaleY(var(--read, 0));
+  transform-origin: top;
+  transform-box: fill-box;
+  transition: transform 260ms var(--ease);
+}
+.lineo-line path.read {
+  fill: none;
+  stroke: var(--lineo);
+  stroke-width: 2;
+  stroke-dasharray: 1 1.1;
+  stroke-dashoffset: 1.05;
+  transition: stroke-dashoffset 420ms var(--ease);
+}
+.lineo-line .start { fill: var(--lineo); }
+.lineo-line .stop {
+  fill: var(--lineo-bg);
+  stroke: var(--lineo-line);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: fill 200ms 180ms, stroke 200ms 180ms, transform 420ms 180ms cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+.lineo-line .halo {
+  fill: var(--lineo-halo);
+  transform: scale(0);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 420ms 180ms var(--ease);
+}
+.lineo-line :is([data-stop="past"], [data-stop="here"]) path.read { stroke-dashoffset: 0; }
+.lineo-line :is([data-stop="past"], [data-stop="here"]) .stop { stroke: var(--lineo); }
+.lineo-line [data-stop="here"] .stop { fill: var(--lineo); transform: scale(1.1); }
+.lineo-line [data-stop="here"] .halo { transform: none; }
+/* the stops separate the sections: no rule under their titles */
+main:has(> h1) > h2 { border-bottom-color: transparent !important; }
+@media (max-width: 767px), print {
+  .lineo-line { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lineo-line * { transition: none !important; }
+}
+
+/* ---- the indexes, "On This Page" and the sidebar: the same line, small.
+   ScrollLine sets --line-* on the list and data-stop on its entries */
+@property --piece-y {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --line-y {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+:is(.nextra-toc ul, .nextra-menu-desktop, .nextra-menu-desktop ul) {
+  position: relative;
+  transition: --line-y 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* the trunk, filled up to where you are */
+:is(.nextra-toc ul, .nextra-menu-desktop, .nextra-menu-desktop ul)[style*="--line-y"]::before {
+  content: "";
+  position: absolute;
+  left: var(--trunk);
+  top: 0;
+  width: 2px;
+  height: var(--line-end);
+  background: linear-gradient(var(--lineo) var(--line-y), var(--lineo-ahead) var(--line-y));
+  mask: linear-gradient(transparent, #000 var(--line-start));
+}
+.nextra-toc ul { --trunk: 1rem; }
+.nextra-menu-desktop { --trunk: 0px; }
+
+/* each entry: where its text's middle is, how far its stop is from the trunk, and the trunk from the entry */
+:is(.nextra-toc, .nextra-menu-desktop) li { position: relative; }
+.nextra-toc ul > li {
+  --middle: 10px;
+  --from: 0px;
+  --stop-x: 17px;
+  --stop: 8px;
+  padding-left: 1.75rem;
+}
+/* subsections leave from their section's stop, on a line of their own: a piece for each of them */
+.nextra-toc ul > li[data-sub] { --from: 16px; --stop-x: 19px; --stop: 6px; font-size: 0.8125rem; line-height: 20px; }
+.nextra-toc li[data-sub] > a::after {
+  content: "";
+  position: absolute;
+  left: var(--from);
+  top: calc(1px - var(--piece));
+  width: 2px;
+  height: calc(var(--piece) + 1px); /* overlaps the bend, so no gap shows between pixels */
+  background: linear-gradient(var(--lineo) var(--piece-y), var(--lineo-ahead) var(--piece-y));
+  transition: --piece-y 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+.nextra-toc ul:hover > li[data-sub] > a::after { transition-duration: 110ms; }
+.nextra-menu-desktop > li {
+  --middle: 17px;
+  --from: 0px;
+  --stop-x: 19px;
+  --stop: 0px; /* the icon is the stop */
+  padding-left: 14px;
+}
+/* the pages of a section leave from its icon, on a line of their own */
+.nextra-menu-desktop li ul {
+  --trunk: 14.5px;
+  margin-left: 0 !important;
+  padding-left: 50px !important;
+}
+.nextra-menu-desktop li li {
+  --from: -35.5px;
+  --stop-x: 31.5px;
+  --stop: 7px;
+}
+.nextra-menu-desktop > li > :is(a, button) { font-weight: 500; }
+.nextra-menu-desktop li li > a { font-size: 0.8125rem; }
+@media (min-width: 768px) {
+  .nextra-sidebar-container.md\:_w-64 { width: 17.5rem; }
+}
+/* a bend out of the trunk (track, then the same one drawn over it) */
+li[data-stop]::before,
+li[data-stop] > :is(a, button)::before {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  left: var(--from);
+  top: calc(var(--middle) - 10px);
+  width: calc(var(--stop-x) - var(--stop) / 2);
+  height: 11px;
+  border: solid var(--lineo-ahead);
+  border-width: 0 0 2px 2px;
+  border-bottom-left-radius: 10px;
+  pointer-events: none;
+}
+li[data-stop] > :is(a, button)::before {
+  border-color: var(--lineo);
+  clip-path: inset(0 100% 100% 0);
+  transition: clip-path 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+li:is([data-stop="past"], [data-stop="here"]) > :is(a, button)::before { clip-path: inset(0); }
+/* the stop */
+li[data-stop]::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  left: calc(var(--from) + var(--stop-x) - var(--stop) / 2);
+  top: calc(var(--middle) - var(--stop) / 2);
+  width: var(--stop);
+  height: var(--stop);
+  border-radius: 50%;
+  border: 2px solid var(--lineo-line);
+  background: var(--lineo-bg);
+  box-shadow: 0 0 0 0 var(--lineo-halo);
+  transition: background-color 200ms 160ms, border-color 200ms 160ms, box-shadow 380ms 160ms,
+    transform 420ms 160ms cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+li:is([data-stop="past"], [data-stop="here"])::after { background: var(--lineo); border-color: var(--lineo); }
+li[data-stop="here"]::after { transform: scale(1.2); box-shadow: 0 0 0 4px var(--lineo-halo); }
+.nextra-menu-desktop > li[data-stop]::after { display: none; }
+.nextra-menu-desktop > li > :is(a, button) > span > svg {
+  border-radius: 50%;
+  transition: color 200ms 120ms, opacity 200ms 120ms, transform 420ms 120ms cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+.nextra-menu-desktop > li:is([data-stop="past"], [data-stop="here"]) > :is(a, button) > span > svg {
+  color: var(--lineo);
+  opacity: 1 !important;
+}
+.nextra-menu-desktop > li[data-stop="here"] > :is(a, button) > span > svg { transform: scale(1.15); }
+.nextra-menu-desktop li.active > a { background: var(--lineo-halo); }
+/* with the mouse on it the line answers at once */
+:is(.nextra-toc ul, .nextra-menu-desktop, .nextra-menu-desktop ul):hover { transition-duration: 110ms; }
+:is(.nextra-toc ul, .nextra-menu-desktop):hover li[data-stop]::after,
+.nextra-menu-desktop:hover > li > :is(a, button) > span > svg { transition-delay: 60ms; }
+:is(.nextra-toc ul, .nextra-menu-desktop):hover li[data-stop] > :is(a, button)::before { transition-duration: 220ms; }
+
+.nextra-toc li[data-stop] > a { transition: color 200ms; }
+.nextra-toc li[data-stop="here"] > a { color: var(--lineo); }
+.nextra-toc li[data-stop="past"] > a:not(:hover) { color: color-mix(in srgb, var(--lineo) 45%, #6b7280); }
+.nextra-toc li[data-stop="ahead"] > a:not(:hover) { color: #6b7280; }
+.dark .nextra-toc li[data-stop="ahead"] > a:not(:hover) { color: #9ca3af; }
+@media (prefers-reduced-motion: reduce) {
+  :is(.nextra-toc ul, .nextra-menu-desktop, .nextra-menu-desktop ul),
+  :is(.nextra-toc, .nextra-menu-desktop) :is(li, a, button, svg),
+  li[data-stop]::after,
+  li[data-sub] > a::after,
+  li[data-stop] > :is(a, button)::before { transition: none !important; }
+}
+
+/* ---- home: a task that outlives its chats */
+.lineo-route {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 2.25rem 0 0.5rem;
+  padding: 0;
+}
+.lineo-route li { position: relative; padding: 1.9rem 1rem 0 0; font-size: 0.845rem; line-height: 1.5; }
+.lineo-route li::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--lineo);
+}
+.lineo-route li::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  top: 1px;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--lineo);
+}
+.lineo-route li:nth-child(2)::after { background: var(--lineo-bg); border: 4px solid var(--lineo); }
+.lineo-route li:nth-child(3)::after { box-shadow: 0 0 0 7px var(--lineo-halo); }
+.lineo-route li:nth-child(3)::before { background: linear-gradient(90deg, var(--lineo), var(--lineo-line)); }
+.lineo-route li:nth-child(4)::before { background: linear-gradient(90deg, var(--lineo-line), transparent); }
+.lineo-route li:nth-child(4)::after { background: var(--lineo-bg); border: 4px solid var(--lineo-line); }
+.lineo-route strong { display: block; font-size: 0.95rem; }
+.lineo-route span { opacity: 0.68; }
+
+@media (max-width: 640px) {
+  .lineo-route { grid-template-columns: 1fr; }
+  .lineo-route li { padding: 0 0 1.4rem 2rem; }
+  .lineo-route li::before { top: 8px; bottom: -8px; left: 6px; right: auto; width: 4px; height: auto; }
+  .lineo-route li::after { top: 3px; }
+  .lineo-route li:nth-child(3)::before { background: linear-gradient(var(--lineo), var(--lineo-line)); }
+  .lineo-route li:nth-child(4)::before { display: none; }
+}

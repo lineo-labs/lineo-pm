@@ -1,6 +1,6 @@
 {
   "name": "lineo",
   "version": "0.1.0",
-  "description": "Connect Claude Code and its subagents to a Lineo plan: shared steps, live human edits, activity tracking.",
+  "description": "Connect Claude Code and its subagents to Lineo: project memory built around tasks, live board, human steering.",
   "author": { "name": "lineo-pm" }
 }

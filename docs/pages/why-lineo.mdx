@@ -4,32 +4,53 @@ title: Why Lineo
 
 # Why Lineo
 
-Coding agents now work for a long time on their own, and they spawn subagents. That is great until you need to answer simple questions: *what is it doing right now? why did it choose that? can I change the plan without starting over?*
+**Sessions end. The work doesn't.** Every new chat with a coding agent starts from zero: what was done, what was decided and why stay buried in old sessions, and you explain the project again. Lineo is the memory that stays, and it is built around the work, not around the chats.
 
-Lineo answers them with a shared board between you and your agents.
+## Tasks, not sessions
 
-## The problem
+A chat is a bad unit of memory. One feature takes five chats; one chat touches three features. Remember by session, and the story of the work is scattered across transcripts.
 
-- **You can't see the work.** A terminal scrolls by; a subagent's work is mostly hidden. There is no single place that says "this is the task, these are the steps, this one is in progress, by this agent".
-- **You can't steer without stopping.** If the plan should change while the agent is working, the usual options are to interrupt it or wait until it ends.
-- **Agents lose the thread.** Long sessions get compacted; subagents start with little context; nobody remembers what the previous step produced.
-- **Nobody remembers why.** Work spans many chats; the reasons — your requests, the constraints, the options dropped — stay buried in an old session, and each new agent rediscovers the project from scratch.
-- **Ideas get lost.** The research and discussions that are not work yet end with the chat.
+In Lineo the unit is the **task**. Sessions, subagents and different clients join it and leave it; the task keeps everything:
 
-## What Lineo does differently
+| Question | Remembering by session | Remembering by task |
+|---|---|---|
+| *Where were we on this feature?* | Find the right chats, then piece them together | One task or [thread](/concepts/threads): done, in progress, missing |
+| *Why did we do it this way?* | Somewhere in a transcript | The decision, linked to the task or discussion it came from |
+| *Can another agent continue?* | It needs the old chat, or your summary | It joins the task and gets the handover |
+| *One chat, three topics?* | Mixed together | Each request is filed under its own task |
 
-| | Lineo |
-|---|---|
-| **Work becomes visible by itself** | Agents put each request on the board as a task, with activities. No setup per repository. |
-| **You steer a running agent** | Edits, messages, pause and stop reach the agent on its next action, through the hooks — no restart. |
-| **Rules are enforced, not suggested** | A paused or stopped task blocks the agent's tools until you decide. |
-| **The reasoning is kept** | Click an activity to read what each agent and subagent thought, said and did on it. |
-| **Agents remember** | Notes, handed-over results and post-compaction recovery come from the same board. |
-| **The why is kept** | Your requests and the agents' replies are filed under each task and activity, and any agent can read them back. |
-| **Discussions become knowledge** | Conversations outside tasks are kept as brainstorms, distilled into ideas, decisions and open questions. |
-| **Work has a direction** | Threads group tasks toward a goal with a living "where we are"; every agent on one of them gets it. |
-| **The project has a manual** | Knowledge pages, written by the agent that finishes a task, handed to the next one that starts related work. |
-| **You know what it cost** | Tokens per task and activity, and how much of it is Lineo itself. |
-| **Any client** | Claude Code and opencode out of the box; any MCP client can use the board. |
+The sessions are not lost: each task lists the ones that worked on it, and keeps their [conversation](/concepts/memory#conversation).
 
-Lineo is both: the agents' own tracker and memory, and your remote control.
+## It fills up while agents work
+
+You don't take notes, tag anything or keep a status file. It isn't magic either, so here is who writes what:
+
+- **By itself**, through the hooks (Claude Code) or the plugin (opencode): your requests, the agents' replies, tool calls, time and tokens, under the task and activity they belong to.
+- **By the agent, as it goes**: tasks, activities, results, progress notes.
+- **By the agent, when Lineo asks**: at the end of a task, where the thread stands, what is missing, and the [knowledge pages](/concepts/knowledge) the task may have made out of date. It can skip them if the task taught nothing lasting.
+- **When you say so**: a discussion is kept only if you type [`/brainstorm`](/concepts/brainstorms).
+
+## Why choose it as your project memory
+
+- **It remembers why.** Decisions and pitfalls carry their source, a task or a discussion, so you can check them.
+- **It knows where you are.** Not only facts about the project, but what is done, in progress and missing.
+- **It doesn't flood the context.** A new session gets a [project map](/concepts/memory#the-project-map) of at most about 500 tokens, however big the project is, and opens only what it needs. Lineo [measures its own share](/concepts/board#tokens) of the tokens.
+- **You can see it and fix it.** The memory is a board you read and correct, not a hidden store.
+- **It isn't tied to one agent.** Claude Code, opencode and any MCP client share it.
+- **It's yours.** Self-hosted and open source; knowledge pages export to Markdown.
+
+## And a remote control
+
+Because the memory is also a live board, you don't only read about the work afterwards:
+
+- **Watch** the steps, the subagents, and what each agent thought and did on every activity.
+- **Steer** a running agent: edits and messages reach it on its next action, no restart.
+- **Hold** it: with Claude Code and opencode, a paused or stopped task blocks the agent's tools until you decide.
+
+## When you don't need it
+
+- **A small project, or work that fits in one chat.** A `CLAUDE.md` or `AGENTS.md` is enough. For stable rules ("use pnpm", "never touch this folder") it stays the right place even with Lineo.
+- **You want to remember personal preferences** across every project. Lineo's memory belongs to a project.
+- **You don't want to run a server.** Lineo needs Docker and a database.
+
+With clients that only speak MCP (no hooks), the memory works but the conversation is not logged by itself, and pause and stop are requests rather than blocks.

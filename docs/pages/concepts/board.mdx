@@ -6,6 +6,8 @@ title: Board & Tasks
 
 The **board** is the list of everything your agents are doing. A card is either a **[thread](/concepts/threads)**, with all its tasks, or a **task** that is on no thread: one piece of work, like "Add input validation to the signup form".
 
+The task is also the unit of the project's [memory](/concepts/memory): it outlives the sessions that work on it, and keeps what they were asked, did and decided.
+
 ## Where tasks come from
 
 - **From agents.** When an agent receives a request, it puts it on the board with `start_task`, usually with a first list of activities. You don't have to prepare anything.

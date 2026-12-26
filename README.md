@@ -1,12 +1,13 @@
 <div align="center">
 
-<img src="frontend/src/assets/logo-mark.svg" width="88" alt="Lineo — the board and the memory of your AI coding agents" />
+<img src="frontend/src/assets/logo-mark.svg" width="88" alt="Lineo: project memory for AI coding agents" />
 
 # Lineo
 
-### Where the work with your AI agents becomes visible, steerable — and remembered
+### Sessions end. The work doesn't.
 
-**A self-hosted board for Claude Code, opencode and any MCP agent: watch them work, steer them while they run, and keep everything they did, discussed and learned.**
+**Project memory for coding agents, built around tasks instead of chats.**<br/>
+It fills up while your agents work, so any new session knows what was done, what was decided and why, and what's left.
 
 <p>
   <a href="https://lineo-labs.github.io/lineo-pm/getting-started/installation"><b>Get started</b></a> ·
@@ -29,40 +30,71 @@
 
 ---
 
-## The problem
+## Monday morning, new chat
 
-Coding agents now work for hours, spawn subagents and span many chats. Three things break:
-
-- **You can't see the work.** A terminal scrolls by; subagents are a black box.
-- **You can't steer without stopping.** Changing the plan means interrupting the agent or waiting for it to end.
-- **Nobody remembers.** Next week, in a new chat, an agent rediscovers the project from scratch — what was done, what was decided, and *why*, stay buried in old sessions.
-
-## What Lineo does
-
-Agents put their own work on a shared board, through MCP and hooks, while they work. You watch it live and step in whenever you want. And everything they do, discuss and learn is kept — organized so the next agent gets it without asking.
+You open a fresh session and type *"let's continue the rate limiting"*. Before your agent reads a single file, it already has this:
 
 ```
- you talk with an agent ──► brainstorm ──► thread ──► task ──► activities
-         ▲                 (ideas,        (a line    (the      (the steps,
-         │                  decisions)     of work)   work)     claimed by agents)
-         │                                                          │
-         └──────────── knowledge pages · conversation ◄─────────────┘
-                   what the next agent and you get back
+PROJECT MAP — shop: Online shop, FastAPI backend and React UI.
+~n = tokens to open it with open_item(ref)
+
+OPEN TASKS
+  t12 Rate limiting on the API — in_progress 2/5  ~210
+
+LINES OF WORK
+  th2 Public API — 3/6 tasks done: missing: limits per key, then the usage page  ~480
+
+RECENT DECISIONS
+  - Limits per API key, not per IP: customers share proxies (b7)
+
+KNOWLEDGE
+  p3 Authentication  ~280
 ```
 
-| | |
-|---|---|
-| 👀 **See** | A live board of tasks and their activities, the master → subagent tree, what each agent thought and did on each step, time and **tokens** per task and activity. |
-| 🎮 **Steer** | Edit the plan, message an agent, pause or stop a task — changes reach the running agent on its next action. Holds are enforced by hooks, not suggested in a prompt. |
-| 🧠 **Remember** | The **conversation** behind every task; **brainstorms** that keep your discussions and distill them into ideas and decisions; **threads** that hold a line of work and its "where we are"; **knowledge pages** — the project's manual, written by the agent that finishes a task. |
+It joins task 12, gets the notes and results the last session left, and picks up at step 3. You didn't explain the project again. You didn't write any of this down either.
 
-## A day with Lineo
+## Why tasks, not sessions
 
-1. **You think out loud.** "How should agents remember past work?" — the agent answers; type `/brainstorm` and Lineo files the discussion as a **brainstorm**, and the agent notes the ideas, decisions and open questions that come out of it.
-2. **It becomes a plan.** *Turn into a thread*: "Lineo as a memory", with a goal and a few planned tasks.
-3. **An agent works.** It starts a task on the thread, gets the thread's goal and what the other tasks produced, claims activities, spawns subagents. You watch the board, add an activity, send a message, pause it if it goes the wrong way.
-4. **It closes the loop.** On `finish_task` Lineo asks it to update the thread's "where we are" and the **knowledge page** the task changed.
-5. **Tomorrow, a new chat.** "Let's continue the memory work" — the agent finds the thread, joins the next task, and gets the decisions, the pitfalls and the code pointers before touching anything.
+A chat is a bad unit of memory. One feature takes five chats; one chat touches three features. Remember by session, and the story of the work is scattered across transcripts.
+
+Lineo remembers by **task**. Sessions, subagents and different clients come and go; the task stays, and everything about it lands in one place.
+
+```
+ chat 1 (Claude Code) ──┐
+ chat 2 (opencode)   ───┼──►  TASK  rate limiting  ──►  what was asked · steps and results
+ subagent            ───┤      on THREAD  public API     decisions and their why · what's left
+ chat 3, next week   ───┘
+```
+
+## It fills up while they work
+
+You don't take notes, tag anything or keep a status file.
+
+| | What is kept | How |
+|---|---|---|
+| **By itself** | Your requests, the agents' replies, tool calls, time and tokens, filed under the task and step they belong to | Hooks (Claude Code) or plugin (opencode) |
+| **By the agent, as it goes** | Tasks, steps, results, progress notes | MCP tools |
+| **By the agent, when Lineo asks** | At the end of a task: where the line of work stands, what's missing, and the **knowledge pages** the task may have made out of date | `finish_task` points at the pages to update |
+| **When you say so** | A discussion worth keeping, distilled into ideas, decisions and open questions | `/brainstorm` |
+
+## Why choose Lineo as your project memory
+
+- 🧭 **It remembers why.** Decisions and pitfalls link back to the task or discussion they came from. You can check them, not just trust them.
+- 📍 **It knows where you are.** Not only facts about the project: what's done, what's in progress, what's missing.
+- 🪶 **It doesn't flood the context.** A new session gets a map of at most about 500 tokens, however big the project is, and opens only what it needs. Lineo shows you its own share of the tokens.
+- 👀 **You can see it and fix it.** The memory is a live board, not a hidden store. Read it, correct it, and steer the agents while they run.
+- 🔌 **It isn't tied to one agent.** Claude Code, opencode and any MCP client share the same memory.
+- 🏠 **It's yours.** Self-hosted, open source, on your own database. Knowledge pages export to Markdown.
+
+**When you don't need it:** for a small project or work that fits in one chat, a `CLAUDE.md` or `AGENTS.md` is enough. Lineo doesn't store your personal preferences across projects, and it needs a server running (Docker and a database). [More on when to choose it →](https://lineo-labs.github.io/lineo-pm/why-lineo)
+
+## And you're in control while they run
+
+The same board that remembers the work shows it live:
+
+- **Watch** the steps, the master → subagent tree, and what each agent thought and did on every step.
+- **Steer** by editing the plan or messaging an agent: it hears you on its next action, no restart.
+- **Hold** a task with pause or stop. With Claude Code and opencode the agent's tools are blocked, not just asked to wait.
 
 ## Quick start
 
@@ -88,23 +120,32 @@ The agent works out which client it is, installs the right integration (MCP serv
 
 Manual setup and other clients: [integrations/README.md](integrations/README.md) and the [Getting Started guide](https://lineo-labs.github.io/lineo-pm/getting-started/installation).
 
-## The concepts
+## What the memory is made of
+
+```
+ brainstorm ──►  thread  ──►  task  ──►  activities
+  ideas and      a line of    the work    its steps
+  decisions      work
+                                │
+                                └──►  knowledge pages: what the project knows now
+```
 
 | | What it is | |
 |---|---|---|
-| **Task** | A piece of work, started by an agent or written by you. Questions are not work: they don't become tasks. | [Board & tasks](https://lineo-labs.github.io/lineo-pm/concepts/board) |
-| **Activity** | An ordered step of a task, claimed by one agent. | [Activities](https://lineo-labs.github.io/lineo-pm/concepts/activities) |
-| **Brainstorm** | A discussion outside tasks you keep with `/brainstorm [topic]`, distilled by the agent into ideas, decisions, questions. | [Brainstorms](https://lineo-labs.github.io/lineo-pm/concepts/brainstorms) |
-| **Thread** | A line of work toward a goal across many tasks, with a living "where we are". | [Threads](https://lineo-labs.github.io/lineo-pm/concepts/threads) |
-| **Knowledge page** | What the project knows about one topic: how it works, decisions and their why, pitfalls, code. | [Knowledge pages](https://lineo-labs.github.io/lineo-pm/concepts/knowledge) |
+| **Task** | A piece of work, started by an agent or written by you. The unit everything else hangs on. Questions are not work: they don't become tasks. | [Board & tasks](https://lineo-labs.github.io/lineo-pm/concepts/board) |
+| **Activity** | A step of a task, claimed by one agent, with its result. | [Activities](https://lineo-labs.github.io/lineo-pm/concepts/activities) |
+| **Thread** | A line of work across many tasks: the goal, where it stands, what's missing. | [Threads](https://lineo-labs.github.io/lineo-pm/concepts/threads) |
+| **Knowledge page** | The manual, one topic per page: how it works now, decisions, pitfalls, where it lives in the code. | [Knowledge pages](https://lineo-labs.github.io/lineo-pm/concepts/knowledge) |
+| **Brainstorm** | A discussion you chose to keep with `/brainstorm`. | [Brainstorms](https://lineo-labs.github.io/lineo-pm/concepts/brainstorms) |
+| **Project map** | The index of all this that a new session starts with. | [Memory](https://lineo-labs.github.io/lineo-pm/concepts/memory#the-project-map) |
 
 ## Works with your agents
 
 | Client | Integration | What you get |
 |---|---|---|
-| **[Claude Code](https://claude.com/claude-code)** | Hooks + MCP — [`integrations/claude-code`](integrations/claude-code) | Everything: tracking, live steering, enforced holds, subagent tree, reasoning, conversation, tokens |
+| **[Claude Code](https://claude.com/claude-code)** | Hooks + MCP — [`integrations/claude-code`](integrations/claude-code) | Everything: automatic conversation log, live steering, enforced holds, subagent tree, reasoning, tokens |
 | **[opencode](https://opencode.ai)** | Plugin + MCP — [`integrations/opencode`](integrations/opencode/README.md) | Everything (tokens included) |
-| **Cursor, Codex, any MCP client** | Streamable HTTP MCP server at `/mcp` | Tasks, activities, brainstorms, threads, knowledge, messages, pause and stop |
+| **Cursor, Codex, any MCP client** | Streamable HTTP MCP server at `/mcp` | The shared memory and the board: tasks, threads, knowledge, brainstorms, messages. Without hooks there is no automatic conversation log, and pause and stop are requests, not blocks |
 
 Three channels, one source of truth: agents **act** through the MCP server, their clients **report** through hooks (and Lineo pushes your changes back after each tool call), you **watch and steer** in the UI, live over Server-Sent Events. Lineo measures its own share of the tokens, so you can see what the protocol costs. → [How it works](https://lineo-labs.github.io/lineo-pm/architecture/system-overview)
 
@@ -127,7 +168,6 @@ Full docs at **[lineo-labs.github.io/lineo-pm](https://lineo-labs.github.io/line
 
 ## Roadmap
 
-- [ ] Lighter protocol: fewer MCP tools, shorter answers
 - [ ] Periodic check of knowledge pages (files gone, contradictions)
 - [ ] Production image (single container serving UI + API + MCP)
 - [ ] User authentication & per-user tokens
@@ -138,10 +178,10 @@ Contributions are welcome — and yes, you can use your agents to build Lineo wh
 
 **Branch model:** `main` is stable; `dev` is active development and the target for all PRs. Branch off `dev` (`feature/...` or `bugfix/...`), open a focused pull request against `dev`; `dev` is periodically promoted to `main`.
 
-If Lineo helps you keep your agents in line, **⭐ star the repo** — it helps others find it.
+If you are done explaining your project to every new chat, **⭐ star the repo**: it helps others find it.
 
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE).
 
-<sub>Keywords: AI agent orchestration · agent memory · multi-agent coordination · agent tracking · agent observability · human-in-the-loop · MCP server · Model Context Protocol · Claude Code subagents · Claude Code hooks · opencode · coding agents dashboard · agent knowledge base · LLM wiki · resume agent sessions · persistent agent context · token usage · self-hosted</sub>
+<sub>Keywords: project memory for AI agents · agent memory · task-centric memory · AI agent orchestration · multi-agent coordination · agent tracking · agent observability · human-in-the-loop · MCP server · Model Context Protocol · Claude Code subagents · Claude Code hooks · opencode · coding agents dashboard · agent knowledge base · LLM wiki · resume agent sessions · persistent agent context · token usage · self-hosted</sub>

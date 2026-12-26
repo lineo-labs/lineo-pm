@@ -110,3 +110,71 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Markdown written by agents: sizes stay close to the text around it */
+@layer components {
+  .md {
+    @apply min-w-0 break-words;
+  }
+  .md > * + * {
+    @apply mt-2;
+  }
+  .md :is(h1, h2, h3, h4, h5, h6) {
+    @apply font-semibold text-fg;
+  }
+  .md > :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
+    @apply mt-4;
+  }
+  .md :is(h1, h2) {
+    @apply text-base;
+  }
+  .md strong {
+    @apply font-semibold text-fg;
+  }
+  .md ul {
+    @apply list-disc pl-5;
+  }
+  .md ol {
+    @apply list-decimal pl-5;
+  }
+  .md li + li,
+  .md li > :is(ul, ol) {
+    @apply mt-1;
+  }
+  .md li::marker {
+    @apply text-fg-subtle;
+  }
+  .md li:has(> input[type="checkbox"]) {
+    @apply -ml-5 list-none;
+  }
+  .md a {
+    @apply break-words text-accent-fg underline decoration-accent/40 underline-offset-2 hover:decoration-accent;
+  }
+  .md code {
+    @apply rounded bg-line/[0.08] px-1 py-px font-mono text-[0.92em];
+  }
+  .md pre {
+    @apply overflow-x-auto rounded-lg border border-line/[0.07] bg-canvas p-3 text-xs;
+  }
+  .md pre code {
+    @apply bg-transparent p-0;
+  }
+  .md blockquote {
+    @apply border-l-2 border-accent/40 pl-3 text-fg-muted;
+  }
+  .md hr {
+    @apply border-line/10;
+  }
+  .md-table {
+    @apply overflow-x-auto;
+  }
+  .md table {
+    @apply border-collapse text-xs;
+  }
+  .md :is(th, td) {
+    @apply border border-line/10 px-2 py-1 text-left align-top;
+  }
+  .md th {
+    @apply bg-line/[0.04] font-semibold text-fg;
+  }
+}

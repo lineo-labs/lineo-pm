@@ -4,29 +4,36 @@ title: Lineo
 
 # Welcome to Lineo
 
-**Lineo** is a live board for AI coding agents — [Claude Code](https://claude.com/claude-code), [opencode](https://opencode.ai) and any MCP client. Agents put their work on it by themselves; you see what is happening and step in whenever you want.
+**Sessions end. The work doesn't.** Lineo is a project memory for coding agents ([Claude Code](https://claude.com/claude-code), [opencode](https://opencode.ai) and any MCP client), built around **tasks** instead of chats. It fills up while your agents work, so any new session knows what was done, what was decided and why, and what's left.
 
-> An agent gets a request, opens a task with its activities and starts working. You watch it on the board, read its reasoning, pause it, add an activity — or stop it.
+> You open a new chat and say "let's continue the rate limiting". The agent finds the task, gets the notes and results the last session left, and picks up at the next step. Meanwhile you watch it on the board, and step in when you want.
+
+<ol className="lineo-route">
+  <li><strong>What was asked</strong><span>Your requests, filed under the task they started.</span></li>
+  <li><strong>What was done and why</strong><span>Steps, results, decisions with their source.</span></li>
+  <li><strong>Where you are</strong><span>A new chat joins here, whichever client it runs on.</span></li>
+  <li><strong>What's left</strong><span>The next steps, most important first.</span></li>
+</ol>
 
 ## What you get
 
 <div className="fc-grid">
+  <a href="concepts/memory" className="fc" style={{ '--fc-accent': '#4ab2ff' }}>
+    <div className="fc-bar" />
+    <div className="fc-body">
+      <div className="fc-icon"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M4 4h16v12l-4 4H4zM16 20v-4h4"/></svg></div>
+      <div className="fc-title">A memory built on tasks</div>
+      <div className="fc-desc">A new session starts with a map of the project: open work, decisions and their why, what is missing. It opens only what it needs.</div>
+      <span className="fc-link">Learn more →</span>
+    </div>
+  </a>
+
   <a href="concepts/board" className="fc" style={{ '--fc-accent': '#8576ff' }}>
     <div className="fc-bar" />
     <div className="fc-body">
       <div className="fc-icon"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="m12 2 10 5-10 5L2 7zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></div>
       <div className="fc-title">A board that fills itself</div>
-      <div className="fc-desc">Every request an agent receives becomes a task on the board, grouped by repository. You can also write tasks for the agents to pick up.</div>
-      <span className="fc-link">Learn more →</span>
-    </div>
-  </a>
-
-  <a href="concepts/agents" className="fc" style={{ '--fc-accent': '#3dd68c' }}>
-    <div className="fc-bar" />
-    <div className="fc-body">
-      <div className="fc-icon"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 8V4H8M4 12h16v8H4zM2 14h2m16 0h2M9 16v.01M15 16v.01"/></svg></div>
-      <div className="fc-title">Masters and subagents</div>
-      <div className="fc-desc">See the agent tree, each agent's own to-do list, every tool call and what each agent reasoned on every activity.</div>
+      <div className="fc-desc">Agents put their work on it as tasks, grouped by repository, and requests and replies are filed under them. You can write tasks too.</div>
       <span className="fc-link">Learn more →</span>
     </div>
   </a>
@@ -41,12 +48,12 @@ title: Lineo
     </div>
   </a>
 
-  <a href="concepts/memory" className="fc" style={{ '--fc-accent': '#4ab2ff' }}>
+  <a href="concepts/agents" className="fc" style={{ '--fc-accent': '#3dd68c' }}>
     <div className="fc-bar" />
     <div className="fc-body">
-      <div className="fc-icon"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M4 4h16v12l-4 4H4zM16 20v-4h4"/></svg></div>
-      <div className="fc-title">Memory for agents</div>
-      <div className="fc-desc">Progress notes, results handed over between agents and automatic recovery after a context compaction keep agents on track.</div>
+      <div className="fc-icon"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 8V4H8M4 12h16v8H4zM2 14h2m16 0h2M9 16v.01M15 16v.01"/></svg></div>
+      <div className="fc-title">Masters and subagents</div>
+      <div className="fc-desc">See the agent tree, each agent's own to-do list, every tool call and what each agent reasoned on every activity.</div>
       <span className="fc-link">Learn more →</span>
     </div>
   </a>
@@ -60,12 +67,12 @@ UI (React) ──REST + SSE──► Lineo (FastAPI) ◄── MCP /mcp ── a
                                 └── /api/agent-hooks ── Claude Code hook script · opencode plugin
 ```
 
-- Agents **act** on the board through the [MCP server](/api-reference/mcp): start or join a task, claim and complete activities, message each other.
+- Agents **read and write** the memory through the [MCP server](/api-reference/mcp): start or join a task, claim and complete activities, message each other.
 - Agent clients **report** to Lineo through [hooks](/api-reference/hooks): sessions, subagents, tool calls, to-do lists, reasoning. The hooks are also how Lineo pushes your changes into a running agent, or holds it.
-- You **watch and steer** from the web UI, which updates live.
+- You **read, correct and steer** from the web UI, which updates live.
 
 ## Next steps
 
 - [Install Lineo](/getting-started/installation) and start it with Docker Compose.
 - [Connect your first agent](/getting-started/quick-start) — one message is enough.
-- Read [Why Lineo](/why-lineo) to see how it compares to other tools.
+- Read [Why Lineo](/why-lineo) for what makes a task-based memory different, and when you don't need one.

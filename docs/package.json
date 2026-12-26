@@ -2,7 +2,7 @@
   "name": "lineo-pm-docs",
   "type": "module",
   "version": "1.0.0",
-  "description": "Documentation for Lineo - the board where you watch and steer your AI agents",
+  "description": "Documentation for Lineo - project memory for coding agents, built around tasks",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
