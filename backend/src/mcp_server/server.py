@@ -406,14 +406,22 @@ def update_activity(agent_key: str, activity_id: int, status: str | None = None,
 
 
 @lineo_tool
-def complete_activity(agent_key: str, activity_id: int, result: str) -> str:
-    """Mark an activity as done with a short summary of the outcome."""
+def complete_activity(agent_key: str, activity_id: int, result: str, claim_next: bool = True) -> str:
+    """Mark an activity as done with a short summary of the outcome; the next free one is claimed for you.
+    claim_next=False if you stop here or the next must wait (e.g. for the human's go-ahead). Subagents
+    never get one: they work on what they were given."""
 
     def op(db: Session) -> str:
         agent = plan_service.require_task_agent(db, agent_key)
         activity = plan_service.complete_activity(db, agent, activity_id, result)
-        upcoming = plan_service.next_activity(db, agent.task_id)
         text = f"Completed #{activity.id}."
+        busy = agent.current_activity_id is not None or plan_service.hold_reason(db, agent) is not None
+        if claim_next and agent.parent_agent_id is None and not busy:
+            claimed = plan_service.claim_next(db, agent, auto=True)
+            if claimed:
+                return _with_notice(db, agent, f"{text} Now on (claimed for you):\n"
+                                    + plan_service.render_activity_detail(db, claimed))
+        upcoming = plan_service.next_activity(db, agent.task_id)
         text += (" Next free activity:\n" + _line(upcoming) if upcoming
                  else " No free activities left. If the work is complete, call finish_task.")
         return _with_notice(db, agent, text)

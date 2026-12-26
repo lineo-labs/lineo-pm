@@ -17,7 +17,7 @@ Activities created by an agent show who added them.
 
 Before working on an activity an agent **claims** it (`claim_activity`): the activity becomes *in progress* and belongs to that agent. Claims are exclusive — if another agent already owns the activity, the claim fails, so two subagents never work on the same step. Without an id, `claim_activity` takes the first activity that is still to do and unclaimed.
 
-When it's finished, the agent calls `complete_activity` with a short **result**. An activity that turns out to be unnecessary can be removed with `update_activity` (status `removed`) and a reason. A task can't be finished while activities are still open — the agent must complete or remove them, or close anyway with `force` and say why in the summary — so the board never shows "done" over work that wasn't done. The next agent that claims an activity receives the results of the previous ones ("handover").
+When it's finished, the agent calls `complete_activity` with a short **result**, and Lineo claims the next free activity for it (`claim_next=false` if the next must wait; subagents only do what they were given). An activity claimed this way counts as open until the agent does something on it, so finishing the task can't close it by mistake. An activity that turns out to be unnecessary can be removed with `update_activity` (status `removed`) and a reason. A task can't be finished while activities are still open — the agent must complete or remove them, or close anyway with `force` and say why in the summary — so the board never shows "done" over work that wasn't done. The next agent that claims an activity receives the results of the previous ones ("handover").
 
 ## Statuses
 

@@ -252,12 +252,16 @@ def _on_stop(db: Session, agent: Agent, event: str, payload: dict) -> dict:
                         Activity.deleted_at_version.is_(None))
                 .all()
             )
+            # one Lineo claimed for it and it never started is just open work
+            not_started = [a for a in own_open if plan_service.untouched(db, a)]
+            own_open = [a for a in own_open if a not in not_started]
             if own_open:
                 titles = ", ".join(f"#{a.id} {a.title}" for a in own_open)
                 reasons.append(f"You still own in-progress Lineo activities: {titles}. Call `complete_activity` "
                                "(or `update_activity` with status 'blocked' and a note) before stopping.")
-            elif agent.parent_agent_id is None and plan_service.next_activity(db, task.id) is not None:
-                reasons.append("Your Lineo task still has open activities. Continue with `claim_activity`, "
+            elif agent.parent_agent_id is None and (
+                    not_started or plan_service.next_activity(db, task.id) is not None):
+                reasons.append("Your Lineo task still has open activities. Continue with them (`my_status`), "
                                "`finish_task` if the work is complete, or tell the human why you stop via "
                                "`send_message`.")
         if not reasons and not already_blocked and event == "Stop":

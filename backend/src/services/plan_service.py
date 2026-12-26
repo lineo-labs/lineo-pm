@@ -792,15 +792,26 @@ def resume_task(db: Session, task: Task) -> Task:
     return set_task_status(db, task, "in_progress" if started else "todo")
 
 
+def untouched(db: Session, activity: Activity) -> bool:
+    """Lineo claimed it for its agent when the one before was completed, and nothing was done on it since."""
+    if activity.status != "in_progress":
+        return False
+    last = (db.query(AgentEvent).filter(AgentEvent.activity_id == activity.id,
+                                        AgentEvent.type.in_(("task_status", "tool_call", "note")))
+            .order_by(AgentEvent.id.desc()).first())
+    return last is not None and last.type == "task_status" and bool((last.payload or {}).get("auto"))
+
+
 def unfinished_activities(db: Session, agent: Agent) -> list[Activity]:
     """Activities that would be left open if the agent finished its task now.
 
     The agent's own in-progress activities don't count (finishing completes them);
-    everything else not done does: todo, blocked, others' work.
+    everything else not done does: todo, blocked, others' work, and what Lineo claimed for the agent
+    but it never worked on.
     """
     return [
         a for a in task_activities(db, agent.task_id)
-        if a.status != "done" and not (a.status == "in_progress" and a.assignee_agent_id == agent.id)
+        if a.status != "done" and (a.status != "in_progress" or a.assignee_agent_id != agent.id or untouched(db, a))
     ]
 
 
@@ -973,10 +984,11 @@ def next_activity(db: Session, task_id: int) -> Activity | None:
     )
 
 
-def claim_activity(db: Session, agent: Agent, activity_id: int) -> Activity:
+def claim_activity(db: Session, agent: Agent, activity_id: int, auto: bool = False) -> Activity:
     """Atomically assign an activity to an agent and start it.
 
-    Fails with `Conflict` if another agent already owns it.
+    Fails with `Conflict` if another agent already owns it. `auto`: Lineo claimed it for the agent, which
+    has not worked on it yet (see `untouched`).
     """
     activity = get_activity(db, activity_id, agent.task_id)
     if activity.status == "done":
@@ -998,7 +1010,8 @@ def claim_activity(db: Session, agent: Agent, activity_id: int) -> Activity:
     db.refresh(activity)
     agent.current_activity_id = activity.id
     edit_activity(db, activity, {"status": "in_progress"}, agent=agent, commit=False, log=False)
-    log_event(db, "task_status", f"{agent.name} started '{activity.title}'", agent, activity.task_id, activity.id)
+    log_event(db, "task_status", f"{agent.name} started '{activity.title}'", agent, activity.task_id, activity.id,
+              payload={"auto": auto})
     db.commit()
     db.refresh(activity)
     return activity
@@ -1554,11 +1567,11 @@ def render_agents(db: Session, agent: Agent) -> str | None:
     return "\n".join(lines)
 
 
-def claim_next(db: Session, agent: Agent) -> Activity | None:
+def claim_next(db: Session, agent: Agent, auto: bool = False) -> Activity | None:
     """Claim the first free activity of the agent's task; if another agent takes it first, the one after."""
     while (activity := next_activity(db, agent.task_id)) is not None:
         try:
-            return claim_activity(db, agent, activity.id)
+            return claim_activity(db, agent, activity.id, auto=auto)
         except Conflict:
             db.expire_all()
     return None

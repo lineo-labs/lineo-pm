@@ -29,7 +29,7 @@ Every tool takes the caller's `agent_key` (injected by the hooks at session star
 |---|---|---|
 | `claim_activity` | `agent_key`, `activity_id?` | Take it and start it; without an id, the first one still to do and unclaimed |
 | `update_activity` | `agent_key`, `activity_id`, `status?`, `note?` | Set `todo`, `in_progress`, `blocked`, `done`, and/or leave a note. `removed` takes the activity off the task: the `note` says why and is logged for the human |
-| `complete_activity` | `agent_key`, `activity_id`, `result` | Done, with a short result; returns the next free activity |
+| `complete_activity` | `agent_key`, `activity_id`, `result`, `claim_next?` (default true) | Done, with a short result; the next free activity is claimed for the agent. `claim_next=false` when it stops there or the next must wait. Subagents and paused tasks only get to see it |
 | `add_activities` | `agent_key`, `activities`, `after_activity_id?` | Add activities in order |
 | `note_ideas` | `agent_key`, `notes?` (`[{kind, text}]`, kind = idea · decision · question · reference), `title?`, `summary?`, `resolve?` (question ids), `supersede?` (idea ids), `brainstorm_id?` | Keep and distill what comes out of a conversation outside tasks — the session's current brainstorm, or `brainstorm_id` when Lineo asks to distill one. Notes are valid at once; moves the distillation cursor. Without a current brainstorm it starts one with the latest request; `title` names or renames it |
 | `open_brainstorm` | `agent_key`, `topic?`, `brainstorm_id?` | The human typed `/brainstorm [topic]`: file the conversation from their request on under a new brainstorm. With a `topic`, also lists earlier discussions the agent may resume instead: with `brainstorm_id` it gets that brainstorm's notes and the conversation from the latest request on goes there (a brainstorm just opened moves into it). Refused on an open task |
@@ -51,6 +51,6 @@ Every tool takes the caller's `agent_key` (injected by the hooks at session star
 ```
 start_task("Fix login", activities=[reproduce, fix, test])   # #1 is claimed for you
 work → log_progress → complete_activity(#1, "repro in test_auth.py")
-claim_activity(#2) → … [LINEO] notice: the human added #4 → follow it
+work on #2, claimed for you → … [LINEO] notice: the human added #4 → follow it
 finish_task("login fixed, tests added")
 ```

@@ -10,6 +10,9 @@ starting related work gets the essentials of the matching pages. Pages export to
 
 from __future__ import annotations
 
+import math
+import re
+from collections import Counter
 from datetime import datetime
 
 from sqlalchemy import func
@@ -25,6 +28,12 @@ ITEM_LABELS = {"decision": "Decisions", "pitfall": "Pitfalls", "code": "Where it
 ITEM_ICONS = {"decision": "✅", "pitfall": "⚠", "code": "⌗", "question": "❓"}
 # pages proposed to an agent finishing a task, and given to one starting related work
 PAGES_PER_TASK = 3
+# pages proposed when a task ends: a list of titles costs little, a page left behind goes stale
+PAGES_AT_FINISH = 4
+# ... those that score at least this share of the best one
+NEAR_BEST = 0.6
+# ... and share a word of their title with the task, or this many of the rest
+SHARED_WORDS = 5
 
 
 def get(db: Session, page_id: int) -> KnowledgePage:
@@ -237,13 +246,54 @@ def context_for(db: Session, task: Task) -> str | None:
             + "\n".join(brief(db, p) for p in pages))
 
 
+def touched_by(db: Session, task: Task, exclude: set[int] = frozenset()) -> list[KnowledgePage]:
+    """Pages a finished task may have made out of date, best first: the ones it names (p12), then the ones
+    sharing words with it, weighing rare words, its title and theirs more.
+
+    Unlike `for_task` it would rather propose one too many: measured on the tasks of this project that had
+    updated pages, asking for a close match (`rank`) found 1 of 18, this 15.
+    """
+    pages = [p for p in listing(db, task.workspace) if p.id not in exclude]
+    if not pages:
+        return []
+    activities = plan_service.task_activities(db, task.id)
+    body = " ".join(filter(None, [task.description, task.summary, *(a.title for a in activities),
+                                  *(a.result for a in activities)]))
+    named = {int(n) for n in re.findall(r"\bp(\d+)\b", f"{task.title} {body}")}
+    in_title, words = plan_service._keywords(task.title), plan_service._keywords(f"{task.title} {body}")
+    items: dict[int, list[str]] = {}
+    for page_id, text in db.query(PageItem.page_id, PageItem.text).filter(PageItem.page_id.in_([p.id for p in pages])):
+        items.setdefault(page_id, []).append(text)
+    weights: dict[int, dict[str, float]] = {}  # page -> its words, by where they are
+    for page in pages:
+        weights[page.id] = {w: 1.0 for w in plan_service._keywords(" ".join([page.how or "", *items.get(page.id, [])]))}
+        weights[page.id].update({w: 1.5 for w in plan_service._keywords(page.what)})
+        weights[page.id].update({w: 3.0 for w in plan_service._keywords(page.title)})
+    spread = Counter(w for page_words in weights.values() for w in page_words)
+    scored = []
+    for page in pages:
+        page_words = weights[page.id]
+        shared = words & page_words.keys()
+        if page.id in named:
+            scored.append((math.inf, page))
+        elif len(shared) >= SHARED_WORDS or any(page_words[w] == 3.0 for w in shared):
+            score = sum(page_words[w] * (2 if w in in_title else 1) * math.log((len(pages) + 1) / spread[w]) for w in shared)
+            scored.append((score / math.sqrt(sum(v * v for v in page_words.values())), page))
+    best = max((s for s, _ in scored if s != math.inf), default=0)
+    return [p for s, p in sorted(scored, key=lambda x: -x[0]) if s >= NEAR_BEST * best][:PAGES_AT_FINISH]
+
+
 def finish_reminder(db: Session, task: Task) -> str:
     """Ask the agent that just finished a task to bring the knowledge up to date."""
-    pages = for_task(db, task)
+    written = pages_of_task(db, task.id)
+    pages = touched_by(db, task, exclude={p.id for p in written})
+    done = f"This task already updated {', '.join(f'p{p.id} {p.title}' for p in written)}. " if written else ""
     if pages:
         listed = "\n".join(f"- page #{p.id} {p.title}" for p in pages)
-        target = (f"These pages look related:\n{listed}\nUpdate the ones this task changed: "
-                  f"update_page(page_id=…, …) — only what changed")
+        target = (f"{done}These{' other' if written else ''} pages may be about it:\n{listed}\nUpdate the ones this task "
+                  f"changed: update_page(page_id=…, …) — only what changed")
+    elif written:
+        target = f"{done}No other page looks related"
     else:
         target = "No page covers this yet"
     return (f"Keep the project's knowledge current. {target}; or start one for a topic this task is about "

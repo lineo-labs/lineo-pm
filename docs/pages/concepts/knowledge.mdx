@@ -19,7 +19,7 @@ Tasks, threads and brainstorms are the **diary** — what was done and discussed
 
 ## Written by agents, as they finish
 
-Only agents write pages. When an agent calls `finish_task`, Lineo proposes the pages the task likely touches (by its title, description, summary and activities) and asks it to update them — **only what changed** — or to start a page for a new topic, or to skip it if the task taught nothing lasting:
+Only agents write pages. When an agent calls `finish_task`, Lineo says which pages the task already updated, proposes the others it may have made out of date (the ones it names, then by the words they share) and asks it to update them — **only what changed** — or to start a page for a new topic, or to skip it if the task taught nothing lasting:
 
 - `update_page(page_id, what=…, how=…)` rewrites what the topic is / how it works now;
 - `add=[…]` adds decisions (with their why), pitfalls, code pointers and open questions — each sourced to the task (and to a brainstorm when it came from a discussion);
