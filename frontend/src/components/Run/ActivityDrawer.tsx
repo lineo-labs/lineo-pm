@@ -68,14 +68,9 @@ export const ActivityDrawer = ({ taskId, activity, index, agents, liveEvents, no
       >
         <header className="border-b border-line/[0.06] px-5 pb-4 pt-4">
           <div className="flex items-center gap-2 text-xs text-fg-subtle">
-            <StatusIcon status={activity.status} held={activity.approvalStatus === "pending"} size={14} />
+            <StatusIcon status={activity.status} size={14} />
             <span className={STATUS_TEXT[activity.status]}>{STATUS_LABEL[activity.status]}</span>
             <span className="text-fg-faint">· Activity {String(index).padStart(2, "0")}</span>
-            {activity.checkpoint && (
-              <span className="inline-flex items-center gap-1 text-st-hold">
-                <Icon name="flag" size={11} /> Checkpoint
-              </span>
-            )}
             <button type="button" className="btn-icon ml-auto" onClick={onClose} aria-label="Close">
               <Icon name="x" />
             </button>
@@ -173,8 +168,6 @@ export const ActivityDrawer = ({ taskId, activity, index, agents, liveEvents, no
 const SYSTEM_ICON: Record<string, IconName> = {
   task_status: "check",
   plan_edit: "pencil",
-  approval_request: "flag",
-  approval: "flag",
   todos: "list",
   tool_denied: "stop",
   message: "message",

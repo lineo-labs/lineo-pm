@@ -327,8 +327,7 @@ def create_task(
     if agent is not None:
         _join(db, agent, task)
     for item in activities or []:
-        create_activity(db, task.id, item["title"], item.get("description"), agent=agent,
-                        checkpoint=bool(item.get("checkpoint")), commit=False)
+        create_activity(db, task.id, item["title"], item.get("description"), agent=agent, commit=False)
     db.commit()
     db.refresh(task)
     return task
@@ -566,8 +565,6 @@ def format_duration(seconds: float) -> str:
     return f"{days}d {hours}h"
 
 
-# --------------------------------------------------------------------------- digest
-
 # --------------------------------------------------------------------------- duplicates and merging
 
 SIMILARITY_THRESHOLD = 0.6
@@ -785,12 +782,11 @@ def unfinished_activities(db: Session, agent: Agent) -> list[Activity]:
     """Activities that would be left open if the agent finished its task now.
 
     The agent's own in-progress activities don't count (finishing completes them);
-    everything else not done does: todo, blocked, pending approvals, others' work.
+    everything else not done does: todo, blocked, others' work.
     """
     return [
         a for a in task_activities(db, agent.task_id)
-        if a.status != "done" and not (a.status == "in_progress" and a.assignee_agent_id == agent.id
-                                       and a.approval_status != "pending")
+        if a.status != "done" and not (a.status == "in_progress" and a.assignee_agent_id == agent.id)
     ]
 
 
@@ -838,7 +834,6 @@ def create_activity(
     description: str | None = None,
     after_activity_id: int | None = None,
     agent: Agent | None = None,
-    checkpoint: bool = False,
     commit: bool = True,
 ) -> Activity:
     """Insert an activity in a task, after `after_activity_id` or at the end."""
@@ -853,7 +848,7 @@ def create_activity(
 
     version = _bump(task)
     activity = Activity(task_id=task_id, title=title, description=description, status="todo",
-                        checkpoint=checkpoint, created_at_version=version)
+                        created_at_version=version)
     _stamp(activity, version, agent)
     db.add(activity)
     items.insert(position, activity)
@@ -874,10 +869,10 @@ def edit_activity(
     commit: bool = True,
     log: bool = True,
 ) -> Activity:
-    """Apply a partial update (title, description, status, result, assignee, checkpoint)."""
+    """Apply a partial update (title, description, status, result, assignee)."""
     task = get_task(db, activity.task_id)
     fields = dict(fields)
-    allowed = {"title", "description", "status", "result", "assignee_agent_id", "checkpoint"}
+    allowed = {"title", "description", "status", "result", "assignee_agent_id"}
     unknown = set(fields) - allowed
     if unknown:
         raise PlanError(f"Unknown fields: {', '.join(sorted(unknown))}")
@@ -886,8 +881,6 @@ def edit_activity(
 
     if "status" in fields:
         _apply_status(activity, fields.pop("status"))
-    if fields.get("checkpoint") is False and activity.approval_status != "pending":
-        activity.approval_status = None
     for key, value in fields.items():
         setattr(activity, key, value)
 
@@ -969,15 +962,11 @@ def next_activity(db: Session, task_id: int) -> Activity | None:
 def claim_activity(db: Session, agent: Agent, activity_id: int) -> Activity:
     """Atomically assign an activity to an agent and start it.
 
-    Fails with `Conflict` if another agent already owns it. On a checkpoint
-    the human hasn't approved yet, nothing is assigned: an approval is
-    requested and the returned activity has `approval_status == "pending"`.
+    Fails with `Conflict` if another agent already owns it.
     """
     activity = get_activity(db, activity_id, agent.task_id)
     if activity.status == "done":
         raise Conflict(f"Activity {activity_id} is already done")
-    if activity.checkpoint and activity.approval_status != "approved" and activity.assignee_agent_id != agent.id:
-        return request_approval(db, agent, activity)
     claimed = db.execute(
         update(Activity)
         .where(
@@ -1016,103 +1005,10 @@ def complete_activity(db: Session, agent: Agent, activity_id: int, result: str) 
     return activity
 
 
-# --------------------------------------------------------------------------- checkpoints and holds
-
-def request_approval(db: Session, agent: Agent, activity: Activity) -> Activity:
-    """Put a checkpoint activity on hold until the human approves it."""
-    if activity.approval_status == "pending" and activity.approval_requested_by_agent_id not in (None, agent.id):
-        owner = db.get(Agent, activity.approval_requested_by_agent_id)
-        raise Conflict(f"Activity {activity.id} is waiting for approval requested by "
-                       f"{owner.name if owner else 'another agent'}")
-    if activity.approval_status != "pending":
-        activity.approval_status = "pending"
-        activity.approval_requested_by_agent_id = agent.id
-        activity.approval_requested_at = datetime.utcnow()
-        activity.approval_note = None
-        version = _bump(get_task(db, activity.task_id))
-        _stamp(activity, version, agent)
-        log_event(db, "approval_request", f"{agent.name} is waiting for approval to start '{activity.title}'",
-                  agent, activity.task_id, activity.id)
-    agent.current_activity_id = activity.id
-    db.commit()
-    db.refresh(activity)
-    return activity
-
-
-def _pending(db: Session, activity: Activity) -> Agent | None:
-    if activity.approval_status != "pending":
-        raise PlanError(f"Activity {activity.id} is not waiting for approval")
-    return db.get(Agent, activity.approval_requested_by_agent_id) if activity.approval_requested_by_agent_id else None
-
-
-def approve_activity(db: Session, activity: Activity) -> Activity:
-    """Approve a checkpoint: the waiting agent gets the activity and starts it."""
-    agent = _pending(db, activity)
-    activity.approval_status = "approved"
-    activity.approval_note = None
-    if agent is not None and activity.assignee_agent_id is None:
-        activity.assignee_agent_id = agent.id
-        agent.current_activity_id = activity.id
-        _apply_status(activity, "in_progress")
-    version = _bump(get_task(db, activity.task_id))
-    _stamp(activity, version, None)
-    log_event(db, "approval", f"human approved '{activity.title}'", None, activity.task_id, activity.id)
-    db.commit()
-    db.refresh(activity)
-    return activity
-
-
-def reject_activity(db: Session, activity: Activity, note: str | None = None) -> Activity:
-    """Reject a checkpoint: the activity stays todo and the agent gets the note."""
-    agent = _pending(db, activity)
-    activity.approval_status = "rejected"
-    activity.approval_note = note
-    if agent is not None and agent.current_activity_id == activity.id:
-        agent.current_activity_id = None
-    version = _bump(get_task(db, activity.task_id))
-    _stamp(activity, version, None)
-    log_event(db, "approval", f"human rejected '{activity.title}'" + (f": {note}" if note else ""),
-              None, activity.task_id, activity.id)
-    db.commit()
-    db.refresh(activity)
-    return activity
-
-
-def approval_outcome(db: Session, agent: Agent, activity_id: int) -> tuple[str, Activity | None]:
-    """What happened to the approval an agent is waiting for.
-
-    One of "pending", "approved", "rejected", "lifted" (checkpoint removed),
-    "removed" (activity deleted) or "not_requested".
-    """
-    db.expire_all()
-    activity = db.get(Activity, activity_id)
-    if activity is None or activity.deleted_at_version is not None:
-        return "removed", None
-    if activity.approval_requested_by_agent_id != agent.id:
-        return "not_requested", activity
-    if not activity.checkpoint and activity.approval_status == "pending":
-        activity.approval_status = None
-        db.commit()
-        return "lifted", activity
-    return activity.approval_status or "not_requested", activity
-
-
-def waiting_approval(db: Session, agent: Agent) -> Activity | None:
-    """The checkpoint activity this agent is currently held at, if any."""
-    return (
-        db.query(Activity)
-        .filter(
-            Activity.approval_requested_by_agent_id == agent.id,
-            Activity.approval_status == "pending",
-            Activity.checkpoint.is_(True),
-            Activity.deleted_at_version.is_(None),
-        )
-        .first()
-    )
-
+# --------------------------------------------------------------------------- holds
 
 def hold_reason(db: Session, agent: Agent) -> tuple[str, str] | None:
-    """Why the human is holding this agent: ("cancelled" | "paused" | "approval", message)."""
+    """Why the human is holding this agent: ("cancelled" | "paused", message)."""
     task = db.get(Task, agent.task_id) if agent.task_id else None
     if task is not None and task.status == "cancelled":
         return "cancelled", (
@@ -1123,13 +1019,6 @@ def hold_reason(db: Session, agent: Agent) -> tuple[str, str] | None:
         return "paused", (
             f"[LINEO] The human PAUSED the task '{task.title}'. Don't do anything else: call the Lineo tool "
             "wait_for_human and keep calling it until it says you can continue."
-        )
-    held = waiting_approval(db, agent)
-    if held is not None:
-        return "approval", (
-            f"[LINEO] You are held at CHECKPOINT activity #{held.id} '{held.title}': the human must approve it "
-            f"before you start. Don't do anything else: call wait_for_human(activity_id={held.id}) and keep "
-            "calling it until it answers approved or rejected."
         )
     return None
 
@@ -1441,14 +1330,7 @@ def render_task(db: Session, task: Task) -> str:
         lines.append(task.description)
     for index, activity in enumerate(task_activities(db, task.id), start=1):
         owner = f" — {names.get(activity.assignee_agent_id, '?')}" if activity.assignee_agent_id else ""
-        flag = ""
-        if activity.checkpoint and activity.status != "done":
-            flag = " ⚑ CHECKPOINT (human approval required before starting)"
-            if activity.approval_status == "pending":
-                flag = " ⚑ CHECKPOINT — waiting for human approval"
-            elif activity.approval_status == "approved":
-                flag = " ⚑ CHECKPOINT — approved"
-        lines.append(f"{index}. {STATUS_ICON.get(activity.status, '[?]')} #{activity.id} {activity.title}{owner}{flag}")
+        lines.append(f"{index}. {STATUS_ICON.get(activity.status, '[?]')} #{activity.id} {activity.title}{owner}")
         if activity.description and activity.status != "done":
             lines.append(f"   {activity.description}")
     if len(lines) <= 2:
@@ -1640,15 +1522,13 @@ def render_agent_status(db: Session, agent: Agent) -> str:
 
 
 def render_changes(changes: dict, with_details: bool = False) -> str:
-    """List added / modified / removed activities; `with_details` adds position, flags and instructions."""
+    """List added / modified / removed activities; `with_details` adds position and instructions."""
     lines = ["ACTIVITY CHANGES:"]
 
     def detail(activity: Activity) -> str:
         if not with_details:
             return ""
         extra = f"\n    position {activity.order_index}"
-        if activity.checkpoint and activity.status != "done":
-            extra += ", ⚑ CHECKPOINT (human approval required before starting)"
         if activity.description:
             extra += f"\n    {activity.description}"
         return extra

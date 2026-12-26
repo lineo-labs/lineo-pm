@@ -45,3 +45,9 @@ coverage/
 
 # Docker
 *.dockerignore
+
+# Local helper, not part of the project
+/claude_box.sh
+
+# Python build metadata
+*.egg-info/

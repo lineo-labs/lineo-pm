@@ -48,7 +48,7 @@ def test_lone_event_counts_a_little_and_activity_durations(db):
     assert t["per_activity"][activity.id] == 12 * 60
 
 
-def test_timing_on_cards_endpoint_and_digest(client, plan, db):
+def test_timing_on_cards_and_endpoint(client, plan, db):
     task, _ = plan
     agent = ps.upsert_agent(db, "s1", "claude", workspace="repo")
     ps.join_task(db, agent, task["id"])
@@ -60,8 +60,6 @@ def test_timing_on_cards_endpoint_and_digest(client, plan, db):
     assert card["work_seconds"] >= 10 * 60 and card["elapsed_seconds"] >= card["work_seconds"]
     timing = client.get(f"/api/tasks/{task['id']}/timing").json()
     assert timing["per_agent"][str(agent.id)] >= 10 * 60
-    md = client.get("/api/digest.md?days=1").text
-    assert "of work" in md
 
 
 def test_format_duration():

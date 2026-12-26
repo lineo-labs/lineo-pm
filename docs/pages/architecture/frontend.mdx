@@ -17,19 +17,19 @@ frontend/src/
 │   ├── format.ts              # labels, time and token formatting, agent tree
 │   └── types.ts
 ├── components/
-│   ├── Sidebar.tsx            # board, threads, knowledge, brainstorms, digest, workspaces, connect
-│   ├── Board/                 # columns, task cards (thread, tokens), branch and thread filters, new task form
-│   ├── Run/                   # task view: activities, agents, feed, timeline, approvals, activity drawer,
+│   ├── Sidebar.tsx            # board, knowledge, brainstorms, project map, workspaces, connect
+│   ├── Board/                 # columns, thread cards and cards of tasks on no thread, branch filter, new task and thread forms
+│   ├── Run/                   # task view: activities, agents, feed, timeline, activity drawer,
 │   │                          # sessions, tokens, thread place, brainstorm origin, pages it updated
-│   ├── Threads/               # threads list (mini lines), thread page (the line, where we are, feeds it)
+│   ├── Threads/               # thread page (the line, where we are, feeds it)
 │   ├── Brainstorms/           # list, detail (summary, notes, conversation), turn into a thread
+│   ├── Project/               # project map: description to edit, entries to open, text agents read
 │   ├── Knowledge/             # pages list, page view, Markdown export
-│   ├── Digest/                # what changed in a period, by thread
 │   └── ui/                    # Icon, Avatar, StatusIcon, Menu, Modal, Toast, SessionChip, TokenChip
 └── index.css                  # design tokens (CSS variables) and component classes
 ```
 
-Routes: `#/` board · `#/task/:id` · `#/threads` · `#/thread/:id` · `#/brainstorms` · `#/brainstorm/:id` · `#/knowledge` · `#/page/:id` · `#/digest`.
+Routes: `#/` board · `#/task/:id` · `#/thread/:id` · `#/brainstorms` · `#/brainstorm/:id` · `#/knowledge` · `#/page/:id` · `#/project`.
 
 ## Design system
 
@@ -44,7 +44,7 @@ Colors are CSS variables in `index.css` (`--canvas`, `--surface`, `--fg`, `--acc
 - `activity` → prepend the event to the feed,
 - `ping` → keep-alive.
 
-Only the latest reload applies its result (an older, slower response is dropped). A stream silent for 15 seconds is reopened, and the state is resynced every 15 seconds and when the tab becomes visible again, so a stuck connection never leaves stale cards. Threads, brainstorms, pages and the token breakdown of a task are polled (10–20 s).
+Only the latest reload applies its result (an older, slower response is dropped). A stream silent for 15 seconds is reopened, and the state is resynced every 15 seconds and when the tab becomes visible again, so a stuck connection never leaves stale cards. Threads, brainstorms, pages, the project map and the token breakdown of a task are polled (10–20 s).
 
 ## Keyboard shortcuts
 

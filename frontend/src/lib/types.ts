@@ -34,7 +34,6 @@ export interface TaskCard extends Task {
   activitiesTotal: number;
   activitiesDone: number;
   currentActivity?: string;
-  waitingApproval: number;
   agentIds: number[];
   threadTitle?: string;
   tokens?: TokenCounts;
@@ -77,11 +76,6 @@ export interface Activity {
   changedAtVersion: number;
   actualStart?: Date;
   actualEnd?: Date;
-  checkpoint: boolean;
-  approvalStatus?: "pending" | "approved" | "rejected";
-  approvalRequestedByAgentId?: number;
-  approvalRequestedAt?: Date;
-  approvalNote?: string;
 }
 
 export interface AgentTodo {
@@ -257,3 +251,15 @@ export interface PageDetail extends KnowledgePage {
   taskList: { id: number; title: string; status: TaskStatus }[];
 }
 
+/** What a workspace is, and the map its agents get at session start. */
+export interface Project {
+  workspace: string;
+  about?: string;
+  aboutLimit: number;
+  updatedAt?: Date;
+  /** Agent that wrote the description; undefined when it was the human. */
+  updatedBy?: string;
+  map: string;
+  mapTokens: number;
+  mapBudget: number;
+}

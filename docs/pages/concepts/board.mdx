@@ -4,14 +4,14 @@ title: Board & Tasks
 
 # Board & Tasks
 
-The **board** is the list of everything your agents are doing. Each card is a **task**: one piece of work, like "Add input validation to the signup form".
+The **board** is the list of everything your agents are doing. A card is either a **[thread](/concepts/threads)**, with all its tasks, or a **task** that is on no thread: one piece of work, like "Add input validation to the signup form".
 
 ## Where tasks come from
 
 - **From agents.** When an agent receives a request, it puts it on the board with `start_task`, usually with a first list of activities. You don't have to prepare anything.
-- **From you.** Press **New task** and describe the work (optionally with activities and checkpoints). Agents of the same workspace see it at session start and pick it up with `join_task`.
+- **From you.** Press **New task** and describe the work (optionally with activities). Agents of the same workspace see it at session start and pick it up with `join_task`.
 
-At session start every agent sees the open tasks of its workspace. The rule it follows: if a task matches its request, join it; otherwise start a new one. Plain questions don't need a task — an agent only opens one when it starts doing work; if it edits files without a task, the hook reminds it once per request.
+At session start every agent gets the [project map](/concepts/memory#the-project-map), with the open tasks of its workspace. The rule it follows: if a task matches its request, join it; otherwise start a new one. Plain questions don't need a task — an agent only opens one when it starts doing work; if it edits files without a task, the hook reminds it once per request.
 
 Your requests are recorded too, so a task shows what you asked for, not only what the agent did.
 
@@ -21,7 +21,6 @@ Because agents put every piece of work on the board themselves, the board double
 
 - **Duplicates** — when an agent starts a task whose title looks like an open task of the same workspace, Lineo doesn't create it and points the agent to the existing one (it can still force a new task). From the task menu you can **merge** a task into another: activities are appended, history, messages and agents move over.
 - **Resume from any session** — `join_task` on an open task takes over the activities that a previous, now inactive, session left in progress, and gives the new agent a handover: where the work stopped, the notes, the last results, the open to-dos and your last requests. Tell a new session "resume task #12" and it continues.
-- **Digest** — what changed today, in the last 7 or 30 days, across everything: each thread that moved (where it is, its tasks, decisions, open questions), the other work, the decisions taken in discussions, the knowledge pages created or updated, the discussions and the tokens spent (with Lineo's share). Copy or download it as Markdown; agents get the same with `get_digest` ("what did we do yesterday?").
 
 ## Workspaces
 
@@ -38,7 +37,7 @@ Lineo labels each task automatically from the agents working on it — nobody ha
 | `client` | the agent client: `claude`, `opencode`, … |
 | `session` | the client session ids that worked on the task (a subagent counts under its master's session); click it in the task view to copy it, e.g. for `claude --resume <id>` |
 
-Cards show the branch and the model. Use the **branch** menu in the board header — or click a branch chip on a card — to see only the tasks of that branch. Agents can filter too: `list_tasks(branch=…)`, and see finished work with `list_tasks(status="finished", since="2026-12-01")`.
+Cards show the branch and the model. Use the **branch** menu in the board header — or click a branch chip on a card — to see only the work of that branch (a thread shows if any of its tasks is on it). Agents can filter too: `list_tasks(branch=…)`, and see finished work with `list_tasks(status="finished", since="2026-12-01")`.
 
 ## Time
 
@@ -50,7 +49,7 @@ Lineo measures time from what the agents do, with no timer to start:
 | **Elapsed** | from the first start to the end of the task (or now) |
 | **Agent time** | the sum of every agent's working time: larger than working time when subagents run in parallel |
 
-Cards show the working time; the task view shows all three, the working time of each agent and subagent, and the duration of each activity (start to end). The **Digest** adds the working time per task and in total.
+Cards show the working time; the task view shows all three, the working time of each agent and subagent, and the duration of each activity (start to end).
 
 ## Task lifecycle
 
@@ -66,7 +65,21 @@ A task has an **owner** — the master agent that created or first joined it. Su
 
 ## Cards
 
-Each card shows the workspace, who created the task (you or an agent), the activity in progress, the progress bar of its activities, the agents on it (a green dot means active) and a ⚑ **Waiting for you** badge when an agent waits at a checkpoint. Hover a card to pause or stop it; click it to open the task.
+Each card shows the workspace, who created the task (you or an agent), the activity in progress, the progress bar of its activities and the agents on it (a green dot means active). Hover a card to pause or stop it; click it to open the task.
+
+A **thread** has one card for all its tasks: where the work is, its line of stops, how many brainstorms feed it and questions are open, and the tasks agents are on right now, each with its own pause and stop. Click the card to open the thread, or a task in it to open that task. When every task is finished the card says *Nothing planned*: mark the thread done, or plan the next task.
+
+Drag the card of a task onto a thread to put it at the end of its line, or use *Add to a thread* on the card; **Undo** takes it back. The threads that can take it light up: same workspace, and only finished tasks on a thread that is done.
+
+The column of a thread follows from its tasks, so nobody moves it:
+
+| Column | When |
+|---|---|
+| **To do** | none of its tasks has started |
+| **In progress** | a task is in progress, or some are done and the thread is still open |
+| **Paused** | the thread is paused, or its current task is |
+| **Done** | the thread is done |
+| **Stopped** | the thread was dropped |
 
 ## Versions
 

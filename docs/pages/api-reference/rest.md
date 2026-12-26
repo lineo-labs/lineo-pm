@@ -10,12 +10,13 @@ All endpoints are under `/api`. Interactive docs (OpenAPI) are at `http://localh
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/tasks?workspace=&status=&label=` | The board: tasks with `activities_total`, `activities_done`, `current_activity`, `waiting_approval`, `agent_ids`, `labels`, `elapsed_seconds`, `work_seconds`, `agent_seconds`. `status` accepts a comma separated list; `label=branch:main` is repeatable (AND across keys, OR among values of one key). |
+| `GET` | `/tasks?workspace=&status=&label=` | The board: tasks with `activities_total`, `activities_done`, `current_activity`, `agent_ids`, `labels`, `elapsed_seconds`, `work_seconds`, `agent_seconds`. `status` accepts a comma separated list; `label=branch:main` is repeatable (AND across keys, OR among values of one key). |
 | `GET` | `/labels/{key}?workspace=` | Values of a label (e.g. `branch`) with their number of tasks |
-| `POST` | `/tasks` | Create a task as the human: `{title, description?, workspace?, activities?: [{title, description?, checkpoint?}]}` |
+| `POST` | `/tasks` | Create a task as the human: `{title, description?, workspace?, activities?: [{title, description?}]}` |
+| `GET` | `/map?workspace=` | The project map as agents get it at session start, as text |
+| `GET` | `/project?workspace=` | The workspace's description (`about`, who wrote it and when) and its `map` with `map_tokens` |
+| `PUT` | `/project` | `{workspace, about}` — write the description (at most 400 characters) |
 | `GET` | `/workspaces` | Known workspaces |
-| `GET` | `/digest?days=&workspace=` | What changed in the last `days` days: `threads` that moved (with their tasks, decisions, open questions), `other_tasks`, `decisions` in discussions, `pages`, `discussions`, `open_questions`, `totals` (with tokens and Lineo's share) |
-| `GET` | `/digest.md?days=&workspace=` | The same as Markdown ("What changed …") |
 | `GET` | `/agents` | All agents |
 | `GET` | `/events?after_id=&limit=` | Global activity feed, newest first (or the events after `after_id`) |
 | `GET` | `/stream?after_id=` | Board SSE stream |
@@ -52,6 +53,7 @@ All endpoints are under `/api`. Interactive docs (OpenAPI) are at `http://localh
 | `POST` | `/threads` | Create `{title, goal?, workspace?, task_ids?, brainstorm_id?}` |
 | `GET` | `/threads/{id}` | Detail: tasks as board cards (in line order), notes, `fed_by` brainstorms and their questions/decisions (`fed_notes`) |
 | `GET` | `/threads/{id}/text` | The thread as agents see it |
+| `GET` | `/threads/{id}/pages` | The knowledge pages its tasks created or updated |
 | `PATCH` | `/threads/{id}` | `title`, `goal`, `status` (active · paused · done · dropped), `summary` |
 | `DELETE` | `/threads/{id}` | Delete (its tasks stay on the board) |
 | `POST` | `/threads/{id}/tasks` | `{task_id}` puts an existing task on the line, `{title, description?}` plans a new one |
@@ -76,11 +78,9 @@ All endpoints are under `/api`. Interactive docs (OpenAPI) are at `http://localh
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/tasks/{id}/activities` | Activities in order |
-| `POST` | `/tasks/{id}/activities` | `{title, description?, after_activity_id?, checkpoint?}` — appended unless `after_activity_id` is given |
-| `GET` · `PUT` · `DELETE` | `/tasks/{id}/activities/{activity_id}` | Read, edit (`title`, `description`, `status`, `result`, `assignee_agent_id`, `checkpoint`), delete |
+| `POST` | `/tasks/{id}/activities` | `{title, description?, after_activity_id?}` — appended unless `after_activity_id` is given |
+| `GET` · `PUT` · `DELETE` | `/tasks/{id}/activities/{activity_id}` | Read, edit (`title`, `description`, `status`, `result`, `assignee_agent_id`), delete |
 | `POST` | `/tasks/{id}/activities/reorder` | `{ordered_ids: [...]}` — must list every activity |
-| `POST` | `/tasks/{id}/activities/{activity_id}/approve` | Approve a pending checkpoint |
-| `POST` | `/tasks/{id}/activities/{activity_id}/reject` | `{note?}` — reject a pending checkpoint |
 | `GET` | `/tasks/{id}/activities/export` | CSV export |
 
 ## Streams

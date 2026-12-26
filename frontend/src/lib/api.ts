@@ -7,6 +7,7 @@ import type {
   KnowledgePage,
   Message,
   PageDetail,
+  Project,
   NoteKind,
   Task,
   TaskCard,
@@ -71,7 +72,6 @@ const toCard = (d: any): TaskCard => ({
   activitiesTotal: d.activities_total,
   activitiesDone: d.activities_done,
   currentActivity: opt(d.current_activity),
-  waitingApproval: d.waiting_approval,
   agentIds: d.agent_ids ?? [],
   elapsedSeconds: d.elapsed_seconds ?? 0,
   workSeconds: d.work_seconds ?? 0,
@@ -105,11 +105,6 @@ export const toActivity = (d: any): Activity => ({
   changedAtVersion: d.changed_at_version,
   actualStart: utc(d.actual_start),
   actualEnd: utc(d.actual_end),
-  checkpoint: Boolean(d.checkpoint),
-  approvalStatus: opt(d.approval_status),
-  approvalRequestedByAgentId: opt(d.approval_requested_by_agent_id),
-  approvalRequestedAt: utc(d.approval_requested_at),
-  approvalNote: opt(d.approval_note),
 });
 
 export const toAgent = (d: any): Agent => ({
@@ -163,7 +158,6 @@ export const boardStreamUrl = (afterId: number) => `${API_BASE}/stream?after_id=
 export interface ActivityDraft {
   title: string;
   description?: string;
-  checkpoint?: boolean;
 }
 export const createTask = async (payload: { title: string; description?: string; workspace?: string; activities: ActivityDraft[] }) =>
   toTask(await post("/tasks", payload));
@@ -199,29 +193,24 @@ export const fetchActivities = async (taskId: number) =>
   (await request<unknown[]>(`/tasks/${taskId}/activities`)).map(toActivity);
 export const createActivity = async (
   taskId: number,
-  payload: { title: string; description?: string; afterActivityId?: number; checkpoint?: boolean },
+  payload: { title: string; description?: string; afterActivityId?: number },
 ) =>
   toActivity(
     await post(`/tasks/${taskId}/activities`, {
       title: payload.title,
       description: payload.description,
       after_activity_id: payload.afterActivityId,
-      checkpoint: payload.checkpoint ?? false,
     }),
   );
 export const updateActivity = async (
   taskId: number,
   activityId: number,
-  changes: { title?: string; description?: string | null; status?: ActivityStatus; checkpoint?: boolean },
+  changes: { title?: string; description?: string | null; status?: ActivityStatus },
 ) => toActivity(await request(`/tasks/${taskId}/activities/${activityId}`, { method: "PUT", body: JSON.stringify(changes) }));
 export const deleteActivity = (taskId: number, activityId: number) =>
   request<void>(`/tasks/${taskId}/activities/${activityId}`, { method: "DELETE" });
 export const reorderActivities = async (taskId: number, orderedIds: number[]) =>
   (await post<unknown[]>(`/tasks/${taskId}/activities/reorder`, { ordered_ids: orderedIds })).map(toActivity);
-export const approveActivity = async (taskId: number, activityId: number) =>
-  toActivity(await post(`/tasks/${taskId}/activities/${activityId}/approve`));
-export const rejectActivity = async (taskId: number, activityId: number, note?: string) =>
-  toActivity(await post(`/tasks/${taskId}/activities/${activityId}/reject`, { note: note || null }));
 export const exportActivitiesUrl = (taskId: number) => `${API_BASE}/tasks/${taskId}/activities/export`;
 
 // Agents, activity feed, messages
@@ -244,116 +233,6 @@ export const taskStreamUrl = (taskId: number, afterId: number) => `${API_BASE}/t
 export const fetchSimilarTasks = async (taskId: number) => (await request<unknown[]>(`/tasks/${taskId}/similar`)).map(toCard);
 export const mergeTask = async (taskId: number, intoTaskId: number) =>
   toTask(await post(`/tasks/${taskId}/merge`, { into_task_id: intoTaskId }));
-
-// Digest: what changed in a period
-export interface DigestTask {
-  id: number;
-  title: string;
-  status: Task["status"];
-  workspace?: string;
-  summary?: string;
-  updatedAt: Date;
-  threadId?: number;
-  agents: string[];
-  activitiesDone: number;
-  activitiesTotal: number;
-  request?: string;
-  workSeconds: number;
-  tokens: number;
-}
-export interface DigestNote {
-  text: string;
-  source: "brainstorm" | "thread" | "page";
-  sourceId: number;
-  sourceTitle?: string;
-}
-export interface DigestThread {
-  id: number;
-  title: string;
-  status: ThreadStatus;
-  goal?: string;
-  summary?: string;
-  stops: { id: number; title: string; status: Task["status"] }[];
-  tasks: DigestTask[];
-  decisions: DigestNote[];
-  questions: DigestNote[];
-}
-export interface Digest {
-  days: number;
-  totals: {
-    tasksFinished: number;
-    tasksMoving: number;
-    decisions: number;
-    pages: number;
-    openQuestions: number;
-    workSeconds: number;
-    tokens: number;
-    lineoShare: number;
-  };
-  threads: DigestThread[];
-  otherTasks: DigestTask[];
-  decisions: DigestNote[];
-  pages: { id: number; title: string; what?: string; created: boolean; tasks: number[] }[];
-  discussions: { id: number; title?: string; summary?: string; newNotes: number }[];
-  openQuestions: DigestNote[];
-}
-const digestQuery = (days: number, workspace?: string) =>
-  `days=${days}${workspace ? `&workspace=${encodeURIComponent(workspace)}` : ""}`;
-/* eslint-disable @typescript-eslint/no-explicit-any */
-const toDigestTask = (t: any): DigestTask => ({
-  id: t.id,
-  title: t.title,
-  status: t.status,
-  workspace: opt(t.workspace),
-  summary: opt(t.summary),
-  updatedAt: utc(t.updated_at)!,
-  threadId: opt(t.thread_id),
-  agents: t.agents ?? [],
-  activitiesDone: t.activities_done ?? 0,
-  activitiesTotal: t.activities_total ?? 0,
-  request: opt(t.request),
-  workSeconds: t.work_seconds ?? 0,
-  tokens: t.tokens ?? 0,
-});
-const toDigestNote = (n: any): DigestNote => ({ text: n.text, source: n.source, sourceId: n.source_id, sourceTitle: opt(n.source_title) });
-export const fetchDigest = async (days: number, workspace?: string): Promise<Digest> => {
-  const d = await request<any>(`/digest?${digestQuery(days, workspace)}`);
-  return {
-    days: d.days,
-    totals: {
-      tasksFinished: d.totals.tasks_finished,
-      tasksMoving: d.totals.tasks_moving,
-      decisions: d.totals.decisions,
-      pages: d.totals.pages,
-      openQuestions: d.totals.open_questions,
-      workSeconds: d.totals.work_seconds,
-      tokens: d.totals.tokens,
-      lineoShare: d.totals.lineo_share,
-    },
-    threads: d.threads.map((t: any) => ({
-      id: t.id,
-      title: t.title,
-      status: t.status,
-      goal: opt(t.goal),
-      summary: opt(t.summary),
-      stops: t.stops,
-      tasks: t.tasks.map(toDigestTask),
-      decisions: t.decisions.map(toDigestNote),
-      questions: t.questions.map(toDigestNote),
-    })),
-    otherTasks: d.other_tasks.map(toDigestTask),
-    decisions: d.decisions.map(toDigestNote),
-    pages: d.pages.map((p: any) => ({ id: p.id, title: p.title, what: opt(p.what), created: Boolean(p.created), tasks: p.tasks ?? [] })),
-    discussions: d.discussions.map((b: any) => ({ id: b.id, title: opt(b.title), summary: opt(b.summary), newNotes: b.new_notes ?? 0 })),
-    openQuestions: d.open_questions.map(toDigestNote),
-  };
-};
-/* eslint-enable @typescript-eslint/no-explicit-any */
-export const fetchDigestMarkdown = async (days: number, workspace?: string) => {
-  const response = await fetch(`${API_BASE}/digest.md?${digestQuery(days, workspace)}`);
-  if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-  return response.text();
-};
 
 // Brainstorms
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -543,9 +422,28 @@ export const fetchPages = async (options: { workspace?: string; q?: string } = {
 export const fetchPage = async (id: number) => toPageDetail(await request(`/knowledge/${id}`));
 export const deletePage = (id: number) => request<void>(`/knowledge/${id}`, { method: "DELETE" });
 export const fetchTaskPages = async (taskId: number) => (await request<unknown[]>(`/tasks/${taskId}/pages`)).map(toPage);
+export const fetchThreadPages = async (threadId: number) =>
+  (await request<unknown[]>(`/threads/${threadId}/pages`)).map(toPage);
 export const pageMarkdownUrl = (id: number) => `${API_BASE}/knowledge/${id}/markdown`;
 export const exportPagesUrl = (workspace?: string) =>
   `${API_BASE}/knowledge/export.md${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ""}`;
+
+// Project
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const toProject = (d: any): Project => ({
+  workspace: d.workspace,
+  about: opt(d.about),
+  aboutLimit: d.about_limit,
+  updatedAt: utc(d.updated_at),
+  updatedBy: opt(d.updated_by),
+  map: d.map,
+  mapTokens: d.map_tokens,
+  mapBudget: d.map_budget,
+});
+export const fetchProject = async (workspace: string) =>
+  toProject(await request(`/project?workspace=${encodeURIComponent(workspace)}`));
+export const describeProject = async (workspace: string, about: string) =>
+  toProject(await request("/project", { method: "PUT", body: JSON.stringify({ workspace, about }) }));
 
 // Tokens
 export const fetchTaskUsage = async (taskId: number): Promise<TaskUsage> => {

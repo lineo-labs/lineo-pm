@@ -19,7 +19,7 @@ lineo-pm/
 |---|---|
 | `backend/src/services/plan_service.py` | Domain logic: tasks, activities, claims, holds, change tracking, conversation, similarity, rendering for agents |
 | `backend/src/services/brainstorm_service.py`, `thread_service.py`, `knowledge_service.py` | Brainstorms (filing, distillation), threads (the line, agent context), knowledge pages |
-| `backend/src/services/usage_service.py`, `digest_service.py` | Tokens and Lineo's share; what changed in a period |
+| `backend/src/services/usage_service.py` | Tokens and Lineo's share |
 | `backend/src/mcp_server/server.py` | MCP tools |
 | `backend/src/routers/agent_hooks.py` | Hook handling: registration, injection, holds |
 | `backend/src/routers/tasks.py`, `activities.py` | REST API and SSE streams |
@@ -28,7 +28,7 @@ lineo-pm/
 | `backend/alembic/versions/` | Schema migrations, run on startup |
 | `frontend/src/components/Board/` | Board view |
 | `frontend/src/components/Run/` | Task view and activity detail |
-| `frontend/src/components/Threads/`, `Brainstorms/`, `Knowledge/`, `Digest/` | Threads, brainstorms, knowledge pages, digest |
+| `frontend/src/components/Threads/`, `Brainstorms/`, `Knowledge/` | Threads, brainstorms, knowledge pages |
 | `frontend/src/lib/useLive.ts` | Live data hooks |
 
 See [Backend](/architecture/backend) and [Frontend](/architecture/frontend) for details.

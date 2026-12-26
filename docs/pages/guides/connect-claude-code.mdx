@@ -39,9 +39,9 @@ Put the hooks (and the script) in `~/.claude/settings.json` / `~/.claude/` inste
 
 | Hook | What Lineo does |
 |---|---|
-| `SessionStart` | registers the agent, injects the protocol, its `agent_key` and the open tasks of the workspace (or its own task, with its thread); after a compaction or resume also its status |
+| `SessionStart` | registers the agent, injects the protocol, its `agent_key` and the project map (or its own task, with its thread); after a compaction or resume also its status |
 | `UserPromptSubmit` | records your request — on the task, or outside tasks in the session's brainstorm (a new one when the topic changes); points a new discussion to an earlier one like it; delivers changes and messages |
-| `PreToolUse` | blocks every non-Lineo tool while the task is paused or stopped, or a checkpoint waits for you |
+| `PreToolUse` | blocks every non-Lineo tool while the task is paused or stopped |
 | `PostToolUse` | logs the tool call, stores the to-do list, the new transcript blocks and the tokens of each reply, delivers changes and messages; on the first file edit without a task, reminds the agent to put the work on the board |
 | `SubagentStart` / `SubagentStop` | registers the subagent on its master's task / stores its reasoning and tokens (under the activity of the moment) and marks it done |
 | `Stop` | keeps an agent with open work going (once), holds it while paused, lets it go when the task is stopped; after a long discussion nobody distilled, asks once to distill it |

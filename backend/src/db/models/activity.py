@@ -5,7 +5,7 @@ tombstones (`deleted_at_version`) so agents can be told which steps were
 removed since the task version they last saw.
 """
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text
 
 from src.db.models.base import Base
 
@@ -31,10 +31,6 @@ class Activity(Base):
         deleted_at_version (int | None): Task version of deletion (tombstone).
         actual_start (datetime | None): When work started.
         actual_end (datetime | None): When work finished.
-        checkpoint (bool): The human must approve before an agent starts the step.
-        approval_status (str | None): None, "pending", "approved" or "rejected".
-        approval_requested_by_agent_id (int | None): Agent waiting for the approval.
-        approval_note (str | None): Note left by the human when rejecting.
     """
     __tablename__ = "activities"
 
@@ -53,8 +49,3 @@ class Activity(Base):
     deleted_at_version = Column(Integer, nullable=True)
     actual_start = Column(DateTime, nullable=True)
     actual_end = Column(DateTime, nullable=True)
-    checkpoint = Column(Boolean, nullable=False, default=False)
-    approval_status = Column(String(16), nullable=True)
-    approval_requested_by_agent_id = Column(Integer, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
-    approval_requested_at = Column(DateTime, nullable=True)
-    approval_note = Column(Text, nullable=True)

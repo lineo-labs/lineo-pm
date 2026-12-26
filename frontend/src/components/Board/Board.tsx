@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { createTask, taskAction } from "../../lib/api";
+import { addThreadTask, createTask, createThread, removeThreadTask, taskAction, updateThread } from "../../lib/api";
 import { clockTime, isTyping } from "../../lib/format";
 import type { BoardLive } from "../../lib/useLive";
-import type { Label, TaskCard, TaskStatus } from "../../lib/types";
+import type { Label, TaskCard, TaskStatus, Thread } from "../../lib/types";
+import { ThreadPicker } from "../Threads/ThreadPicker";
 import { Avatar } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
 import { Menu, MenuItem } from "../ui/Menu";
@@ -11,7 +12,11 @@ import { Modal } from "../ui/Modal";
 import { TaskStatusIcon } from "../ui/StatusIcon";
 import { useToast } from "../ui/Toast";
 import { NewTaskForm } from "./NewTaskForm";
+import { NewThreadForm } from "./NewThreadForm";
+import { boardItems, canJoin, itemBranches } from "./items";
+import type { TaskAction } from "./TaskActions";
 import { TaskCardView } from "./TaskCardView";
+import { ThreadCardView } from "./ThreadCardView";
 
 interface BoardProps {
   live: BoardLive;
@@ -23,20 +28,22 @@ interface BoardProps {
 }
 
 const COLUMNS: { status: TaskStatus; label: string; hint: string }[] = [
-  { status: "todo", label: "To do", hint: "Written by you, waiting for an agent" },
+  { status: "todo", label: "To do", hint: "Waiting for an agent" },
   { status: "in_progress", label: "In progress", hint: "Agents are on it" },
   { status: "paused", label: "Paused", hint: "Agents wait until you resume" },
   { status: "done", label: "Done", hint: "Finished by the agents" },
 ];
 
 const BRANCH_KEY = "lineo.branch";
-const THREAD_KEY = "lineo.thread";
 
-const FEED_TYPES = new Set(["task_created", "task_joined", "task_status", "approval_request", "approval", "message", "note", "plan_edit"]);
+const FEED_TYPES = new Set(["task_created", "task_joined", "task_status", "message", "note", "plan_edit"]);
 
 export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnect }: BoardProps) => {
   const toast = useToast();
   const [creating, setCreating] = useState(false);
+  const [creatingThread, setCreatingThread] = useState(false);
+  const [draggedId, setDraggedId] = useState<number>();
+  const [filing, setFiling] = useState<TaskCard>();
   const [showStopped, setShowStopped] = useState(false);
   const [branch, setBranchState] = useState<string | undefined>(() => {
     try {
@@ -54,43 +61,23 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
       /* storage unavailable */
     }
   };
-  const [threadId, setThreadState] = useState<number | undefined>(() => {
-    try {
-      return Number(window.localStorage.getItem(THREAD_KEY)) || undefined;
-    } catch {
-      return undefined;
-    }
-  });
-  const setThread = (value?: number) => {
-    setThreadState(value);
-    try {
-      if (value) window.localStorage.setItem(THREAD_KEY, String(value));
-      else window.localStorage.removeItem(THREAD_KEY);
-    } catch {
-      /* storage unavailable */
-    }
-  };
   const agentsById = useMemo(() => new Map(live.agents.map((a) => [a.id, a])), [live.agents]);
   const tasksById = useMemo(() => new Map(live.tasks.map((t) => [t.id, t])), [live.tasks]);
 
-  const inWorkspace = live.tasks.filter((t) => !workspace || t.workspace === workspace);
+  const all = useMemo(() => boardItems(live.tasks, live.threads, workspace), [live.tasks, live.threads, workspace]);
   const branchCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const t of inWorkspace) for (const l of t.labels) if (l.key === "branch") counts.set(l.value, (counts.get(l.value) ?? 0) + 1);
+    for (const item of all) for (const value of itemBranches(item)) counts.set(value, (counts.get(value) ?? 0) + 1);
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  }, [inWorkspace]);
-  const threadCounts = useMemo(() => {
-    const counts = new Map<number, { title: string; count: number }>();
-    for (const t of inWorkspace)
-      if (t.threadId) counts.set(t.threadId, { title: t.threadTitle ?? `#${t.threadId}`, count: (counts.get(t.threadId)?.count ?? 0) + 1 });
-    return [...counts.entries()].sort((a, b) => b[1].count - a[1].count || a[1].title.localeCompare(b[1].title));
-  }, [inWorkspace]);
-  // a task nobody worked on yet has no branch: it belongs to every branch, so a branch filter keeps it
-  const onBranch = (t: TaskCard) =>
-    !branch || t.labels.some((l) => l.key === "branch" && l.value === branch) || !t.labels.some((l) => l.key === "branch");
-  const tasks = inWorkspace.filter(onBranch).filter((t) => !threadId || t.threadId === threadId);
-  const hidden = inWorkspace.filter((t) => t.status !== "cancelled").length - tasks.filter((t) => t.status !== "cancelled").length;
-  const threadName = threadId ? threadCounts.find(([id]) => id === threadId)?.[1].title ?? `Thread #${threadId}` : undefined;
+  }, [all]);
+  // work nobody started yet has no branch: it belongs to every branch, so a branch filter keeps it
+  const items = all.filter((item) => {
+    const branches = itemBranches(item);
+    return !branch || !branches.length || branches.includes(branch);
+  });
+  const hidden = all.filter((i) => i.column !== "cancelled").length - items.filter((i) => i.column !== "cancelled").length;
+  // looked up on every render: if the task moved meanwhile (an agent filed it), the drag is over
+  const dragged = all.flatMap((i) => (i.kind === "task" && i.task.id === draggedId ? [i.task] : []))[0];
   const onLabel = async (label: Label) => {
     if (label.key === "branch") setBranch(branch === label.value ? undefined : label.value);
     if (label.key === "session") {
@@ -102,8 +89,8 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
       }
     }
   };
-  const stopped = tasks.filter((t) => t.status === "cancelled");
-  const columns = COLUMNS.filter((c) => c.status !== "paused" || tasks.some((t) => t.status === "paused"));
+  const stopped = items.filter((i) => i.column === "cancelled");
+  const columns = COLUMNS.filter((c) => c.status !== "paused" || items.some((i) => i.column === "paused"));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -116,7 +103,7 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const act = async (task: TaskCard, action: "pause" | "resume" | "cancel" | "reopen") => {
+  const act = async (task: TaskCard, action: TaskAction) => {
     try {
       await taskAction(task.id, action);
       await live.refresh();
@@ -124,6 +111,38 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
         { pause: "Paused — agents will wait", resume: "Resumed", cancel: "Stopped — agents will stop", reopen: "Reopened" }[action],
         "success",
       );
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "API error", "error");
+    }
+  };
+
+  const file = async (task: TaskCard, thread: Thread) => {
+    setDraggedId(undefined);
+    setFiling(undefined);
+    try {
+      await addThreadTask(thread.id, task.id);
+      await live.refresh();
+      toast(`“${task.title}” is on “${thread.title}”`, "success", {
+        label: "Undo",
+        run: async () => {
+          try {
+            await removeThreadTask(thread.id, task.id);
+            await live.refresh();
+          } catch (err) {
+            toast(err instanceof Error ? err.message : "API error", "error");
+          }
+        },
+      });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "API error", "error");
+    }
+  };
+
+  const closeThread = async (thread: Thread) => {
+    try {
+      await updateThread(thread.id, { status: "done" });
+      await live.refresh();
+      toast(`“${thread.title}” done`, "success");
     } catch (err) {
       toast(err instanceof Error ? err.message : "API error", "error");
     }
@@ -161,64 +180,6 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
             {live.connected ? "Live" : "Offline"}
           </span>
           <div className="ml-auto flex items-center gap-2">
-            {(threadCounts.length > 0 || threadId) && (
-              <Menu
-                align="right"
-                trigger={({ toggle }) => (
-                  <button
-                    type="button"
-                    onClick={toggle}
-                    className={`btn h-8 border text-xs ${
-                      threadId ? "border-accent/40 bg-accent/10 text-accent-fg" : "border-line/10 bg-surface-2 text-fg-muted hover:bg-surface-3"
-                    }`}
-                  >
-                    <Icon name="thread" size={13} />
-                    <span className="max-w-[160px] truncate">{threadName ?? "All threads"}</span>
-                    <Icon name="chevronDown" size={12} />
-                  </button>
-                )}
-              >
-                {(close) => (
-                  <>
-                    <MenuItem
-                      active={!threadId}
-                      onSelect={() => {
-                        setThread(undefined);
-                        close();
-                      }}
-                    >
-                      All threads
-                    </MenuItem>
-                    {threadCounts.map(([id, { title, count }]) => (
-                      <MenuItem
-                        key={id}
-                        active={threadId === id}
-                        onSelect={() => {
-                          setThread(id);
-                          close();
-                        }}
-                      >
-                        <Icon name="thread" size={13} />
-                        <span className="min-w-0 flex-1 truncate">{title}</span>
-                        <span className="text-2xs tabular-nums text-fg-faint">{count}</span>
-                      </MenuItem>
-                    ))}
-                    {threadId && (
-                      <MenuItem
-                        onSelect={() => {
-                          close();
-                          onOpenThread(threadId);
-                        }}
-                      >
-                        <span className="flex items-center gap-2 text-accent-fg">
-                          <Icon name="chevronRight" size={13} /> Open this thread
-                        </span>
-                      </MenuItem>
-                    )}
-                  </>
-                )}
-              </Menu>
-            )}
             {(branchCounts.length > 0 || branch) && (
               <Menu
                 align="right"
@@ -270,6 +231,10 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
                 {showStopped ? "Hide" : "Show"} stopped ({stopped.length})
               </button>
             )}
+            <button type="button" className="btn-secondary" onClick={() => setCreatingThread(true)}>
+              <Icon name="thread" size={14} />
+              New thread
+            </button>
             <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
               <Icon name="plus" size={14} />
               New task
@@ -280,14 +245,11 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
         {hidden > 0 && (
           <div className="flex items-center gap-2 border-b border-line/[0.06] bg-line/[0.02] px-6 py-1.5 text-xs text-fg-subtle">
             <Icon name="alert" size={12} />
-            {hidden} task{hidden === 1 ? "" : "s"} hidden by the {[branch && `branch “${branch}”`, threadId && `thread “${threadName}”`].filter(Boolean).join(" and ")} filter
+            {hidden} card{hidden === 1 ? "" : "s"} hidden by the branch “{branch}” filter
             <button
               type="button"
               className="ml-1 text-accent-fg hover:underline"
-              onClick={() => {
-                setBranch(undefined);
-                setThread(undefined);
-              }}
+              onClick={() => setBranch(undefined)}
             >
               Show all
             </button>
@@ -304,16 +266,16 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
               </div>
             ))}
           </div>
-        ) : tasks.length === 0 && branch ? (
+        ) : items.length === 0 && branch ? (
           <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-fg-subtle">
             <div>
-              No tasks on branch <span className="font-mono text-fg-muted">{branch}</span>.
+              Nothing on branch <span className="font-mono text-fg-muted">{branch}</span>.
               <button type="button" className="btn-ghost ml-2 h-7 text-xs" onClick={() => setBranch(undefined)}>
                 Show all branches
               </button>
             </div>
           </div>
-        ) : tasks.length === 0 ? (
+        ) : items.length === 0 ? (
           <div className="flex flex-1 items-center justify-center p-8 text-center">
             <div className="max-w-sm">
               <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent-fg">
@@ -343,29 +305,46 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
             >
               {[...columns, ...(showStopped ? [{ status: "cancelled" as TaskStatus, label: "Stopped", hint: "Stopped by you" }] : [])].map(
                 (column) => {
-                  const items = tasks
-                    .filter((t) => t.status === column.status)
-                    .sort((a, b) => b.waitingApproval - a.waitingApproval || b.updatedAt.getTime() - a.updatedAt.getTime());
+                  const cards = items.filter((i) => i.column === column.status);
                   return (
                     <section key={column.status} aria-label={column.label} className="flex min-w-0 flex-col gap-2.5">
                       <div className="flex items-center gap-2 px-1" title={column.hint}>
                         <TaskStatusIcon status={column.status} size={14} />
                         <h2 className="text-xs font-semibold text-fg-muted">{column.label}</h2>
-                        <span className="text-2xs tabular-nums text-fg-faint">{items.length}</span>
+                        <span className="text-2xs tabular-nums text-fg-faint">{cards.length}</span>
                       </div>
-                      {items.map((task) => (
-                        <TaskCardView
-                          key={task.id}
-                          task={task}
-                          agents={agentsById}
-                          now={now}
-                          onOpen={() => onOpenTask(task.id)}
-                          onAction={(action) => act(task, action)}
-                          onLabel={onLabel}
-                          onThread={(id) => setThread(threadId === id ? undefined : id)}
-                        />
-                      ))}
-                      {items.length === 0 && (
+                      {cards.map((item) =>
+                        item.kind === "thread" ? (
+                          <ThreadCardView
+                            key={item.key}
+                            thread={item.thread}
+                            tasks={item.tasks}
+                            updatedAt={item.updatedAt}
+                            agents={agentsById}
+                            now={now}
+                            onOpen={() => onOpenThread(item.thread.id)}
+                            onOpenTask={onOpenTask}
+                            onAction={act}
+                            onClose={() => closeThread(item.thread)}
+                            drop={dragged && (canJoin(dragged, item.thread) ? "accept" : "refuse")}
+                            onDropTask={() => dragged && file(dragged, item.thread)}
+                          />
+                        ) : (
+                          <TaskCardView
+                            key={item.key}
+                            task={item.task}
+                            agents={agentsById}
+                            now={now}
+                            onOpen={() => onOpenTask(item.task.id)}
+                            onAction={(action) => act(item.task, action)}
+                            onLabel={onLabel}
+                            onAddToThread={() => setFiling(item.task)}
+                            onDrag={(dragging) => setDraggedId(dragging ? item.task.id : undefined)}
+                            dragging={dragged?.id === item.task.id}
+                          />
+                        ),
+                      )}
+                      {cards.length === 0 && (
                         <div className="rounded-xl border border-dashed border-line/[0.08] px-3 py-6 text-center text-xs text-fg-faint">
                           {column.hint}
                         </div>
@@ -415,6 +394,44 @@ export const Board = ({ live, now, workspace, onOpenTask, onOpenThread, onConnec
         </ol>
       </aside>
 
+      <Modal open={!!filing} onClose={() => setFiling(undefined)} title="Add to a thread" description={filing?.title} width={440}>
+        {filing && (
+          <ThreadPicker
+            workspace={filing.workspace}
+            statuses={filing.status === "done" ? "active,paused,done" : "active,paused"}
+            onPick={(thread) => file(filing, thread)}
+            onNew={async () => {
+              try {
+                const thread = await createThread({ title: filing.title, workspace: filing.workspace, task_ids: [filing.id] });
+                setFiling(undefined);
+                onOpenThread(thread.id);
+                await live.refresh();
+              } catch (err) {
+                toast(err instanceof Error ? err.message : "API error", "error");
+              }
+            }}
+          />
+        )}
+      </Modal>
+      <Modal
+        open={creatingThread}
+        onClose={() => setCreatingThread(false)}
+        title="New thread"
+        description="A line of work toward a goal. Add its tasks from the thread, or let agents put theirs on it."
+      >
+        <NewThreadForm
+          onCreate={async (title, goal) => {
+            try {
+              const thread = await createThread({ title, goal: goal || undefined, workspace });
+              setCreatingThread(false);
+              onOpenThread(thread.id);
+              await live.refresh();
+            } catch (err) {
+              toast(err instanceof Error ? err.message : "API error", "error");
+            }
+          }}
+        />
+      </Modal>
       <Modal
         open={creating}
         onClose={() => setCreating(false)}

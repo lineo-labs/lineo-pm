@@ -32,7 +32,7 @@ The plugin mirrors the Claude Code hooks:
 
 | opencode event | What it does |
 |---|---|
-| `session.created` | registers the session (child sessions as subagents) and injects the protocol and board |
+| `session.created` | registers the session (child sessions as subagents) and injects the protocol and the project map |
 | `tool.execute.before` | blocks non-Lineo tools while the human holds the agent |
 | `tool.execute.after` | logs the tool call and appends the `[LINEO]` notice to the tool output |
 | `message.part.updated` | forwards completed reasoning and text |

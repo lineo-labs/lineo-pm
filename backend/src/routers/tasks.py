@@ -22,7 +22,7 @@ from src.schemas.task import (
     TaskTiming,
     TaskUpdate,
 )
-from src.services import brainstorm_service, digest_service, plan_service, thread_service, usage_service
+from src.services import brainstorm_service, map_service, plan_service, thread_service, usage_service
 
 router = APIRouter(tags=["tasks"])
 
@@ -51,7 +51,6 @@ def _cards(db: Session, tasks: list[Task]) -> list[TaskCard]:
             activities_total=len(own),
             activities_done=sum(1 for a in own if a.status == "done"),
             current_activity=current.title if current else None,
-            waiting_approval=sum(1 for a in own if a.approval_status == "pending"),
             agent_ids=[a.id for a in agents if a.task_id == task.id],
             labels=[LabelOut.model_validate(label) for label in labels.get(task.id, [])],
             elapsed_seconds=round(timing.get(task.id, {}).get("elapsed", 0)),
@@ -70,7 +69,7 @@ def list_tasks(
     label: list[str] = Query(default=[]),
     db: Session = Depends(get_db),
 ):
-    """The board: every task with a digest of its activities, agents and labels.
+    """The board: every task with a summary of its activities, agents and labels.
 
     `label=branch:main` filters (repeatable: AND across keys, OR among values of one key).
     """
@@ -96,7 +95,7 @@ def create_task(payload: TaskCreate, db: Session = Depends(get_db)):
 
 @router.get("/tasks/{task_id}", response_model=TaskCard)
 def get_task(task_id: int, db: Session = Depends(get_db)):
-    """A task with its labels and digest (the same shape as a board card)."""
+    """A task with its labels and activity counts (the same shape as a board card)."""
     return _cards(db, [plan_service.get_task(db, task_id)])[0]
 
 
@@ -173,16 +172,10 @@ def merge_task(task_id: int, payload: TaskMerge, db: Session = Depends(get_db)):
     return plan_service.merge_task(db, source, plan_service.get_task(db, payload.into_task_id))
 
 
-@router.get("/digest")
-def digest(days: int = Query(1, ge=1, le=90), workspace: str | None = None, db: Session = Depends(get_db)):
-    """What changed in the last `days` days: threads that moved, tasks, decisions, knowledge, discussions."""
-    return digest_service.digest(db, days, workspace)
-
-
-@router.get("/digest.md", response_class=PlainTextResponse)
-def digest_markdown(days: int = Query(1, ge=1, le=90), workspace: str | None = None, db: Session = Depends(get_db)):
-    return PlainTextResponse(digest_service.markdown(digest_service.digest(db, days, workspace)),
-                             media_type="text/markdown; charset=utf-8")
+@router.get("/map", response_class=PlainTextResponse)
+def project_map(workspace: str | None = None, db: Session = Depends(get_db)):
+    """The project map exactly as an agent gets it at session start."""
+    return PlainTextResponse(map_service.render_map(db, workspace))
 
 
 @router.get("/workspaces", response_model=list[str])
@@ -295,7 +288,8 @@ def _snapshot(task_id: int | None, after_id: int) -> tuple[str | None, str, list
             agents = db.query(func.count(Agent.id), func.max(Agent.last_seen)).filter(Agent.task_id == task_id).one()
         else:
             board = db.query(func.count(Task.id), func.max(Task.updated_at)).one()
-            state = f"{board[0]}:{board[1]}"
+            lines = db.query(func.count(Thread.id), func.max(Thread.updated_at)).one()
+            state = f"{board[0]}:{board[1]}:{lines[0]}:{lines[1]}"
             agents = db.query(func.count(Agent.id), func.max(Agent.last_seen)).one()
         query = db.query(AgentEvent).filter(AgentEvent.id > after_id)
         if task_id is not None:

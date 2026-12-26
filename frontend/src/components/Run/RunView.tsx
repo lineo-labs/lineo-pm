@@ -10,7 +10,6 @@ import {
   fetchTaskUsage,
   createThread,
   fetchThread,
-  fetchThreads,
   taskAction,
   updateTask,
   type TaskAction,
@@ -18,6 +17,7 @@ import {
 import { TASK_STATUS_LABEL, formatSeconds, isLive, isTyping, timeAgo } from "../../lib/format";
 import { useTaskLive } from "../../lib/useLive";
 import type { Brainstorm, KnowledgePage, Task, TaskUsage, Thread, ThreadDetail, WorkSession } from "../../lib/types";
+import { ThreadPicker } from "../Threads/ThreadPicker";
 import { Avatar } from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
 import { LabelChips } from "../ui/LabelChips";
@@ -29,7 +29,6 @@ import { useToast } from "../ui/Toast";
 import { ActivityDrawer } from "./ActivityDrawer";
 import { ActivityPanel } from "./ActivityFeed";
 import { AgentTree } from "./AgentTree";
-import { ApprovalBanner } from "./ApprovalBanner";
 import { MergeDialog } from "./MergeDialog";
 import { PlanEditor } from "./PlanEditor";
 import { Timeline } from "./Timeline";
@@ -79,12 +78,10 @@ export const TaskView = ({ taskId, now, onBack, onOpenWorkspace, onDeleted, onOp
       window.clearInterval(id);
     };
   }, [taskId, task?.version]);
-  const waiting = activities.filter((a) => a.approvalStatus === "pending");
 
   useEffect(() => {
-    const base = task ? `${task.title} · Lineo` : "Lineo";
-    document.title = waiting.length ? `(${waiting.length}) Waiting · ${base}` : base;
-  }, [task, waiting.length]);
+    document.title = task ? `${task.title} · Lineo` : "Lineo";
+  }, [task]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -260,7 +257,7 @@ export const TaskView = ({ taskId, now, onBack, onOpenWorkspace, onDeleted, onOp
         />
 
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
-          <ProgressBar total={activities.length} {...counts} waiting={waiting.length} />
+          <ProgressBar total={activities.length} {...counts} />
           {live.timing && live.timing.work > 0 && (
             <span className="flex items-center gap-3 text-xs tabular-nums text-fg-muted">
               <span className="inline-flex items-center gap-1" title="Wall-clock time during which at least one agent was working">
@@ -365,8 +362,6 @@ export const TaskView = ({ taskId, now, onBack, onOpenWorkspace, onDeleted, onOp
           </button>
         </div>
       )}
-
-      <ApprovalBanner taskId={task.id} activities={activities} agents={agents} now={now} onDone={live.refresh} onError={onError} />
 
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)_320px] xl:grid-cols-[264px_minmax(0,1fr)_360px]">
         <div className="scroll-thin min-h-0 overflow-y-auto border-line/[0.06] px-4 py-4 lg:border-r">
@@ -537,10 +532,9 @@ interface ProgressBarProps {
   done: number;
   in_progress: number;
   blocked: number;
-  waiting: number;
 }
 
-const ProgressBar = ({ total, done, in_progress, blocked, waiting }: ProgressBarProps) => {
+const ProgressBar = ({ total, done, in_progress, blocked }: ProgressBarProps) => {
   if (total === 0) return null;
   const pct = (n: number) => `${(n / total) * 100}%`;
   return (
@@ -549,13 +543,11 @@ const ProgressBar = ({ total, done, in_progress, blocked, waiting }: ProgressBar
         <span className="bg-st-done transition-all duration-500" style={{ width: pct(done) }} />
         <span className="bg-st-progress transition-all duration-500" style={{ width: pct(in_progress) }} />
         <span className="bg-st-blocked transition-all duration-500" style={{ width: pct(blocked) }} />
-        <span className="bg-st-hold transition-all duration-500" style={{ width: pct(waiting) }} />
       </div>
       <span className="text-xs tabular-nums text-fg-subtle">
         <span className="font-medium text-fg">{done}</span>/{total} done
         {in_progress > 0 && <span className="text-st-progress"> · {in_progress} in progress</span>}
         {blocked > 0 && <span className="text-st-blocked"> · {blocked} blocked</span>}
-        {waiting > 0 && <span className="text-st-hold"> · {waiting} waiting for you</span>}
       </span>
     </div>
   );
@@ -757,68 +749,22 @@ const ThreadPlace = ({
       )}
     >
       {(close) => (
-        <ThreadChoices
-          workspace={task.workspace}
-          onPick={(t) => {
-            close();
-            onChange(t.id, `On thread “${t.title}”`);
-          }}
-          onNew={() => {
-            close();
-            const title = prompt("Title of the new thread", task.title);
-            if (title?.trim()) onCreate(title.trim());
-          }}
-        />
+        <div className="w-80">
+          <ThreadPicker
+            workspace={task.workspace}
+            onPick={(t) => {
+              close();
+              onChange(t.id, `On thread “${t.title}”`);
+            }}
+            onNew={() => {
+              close();
+              const title = prompt("Title of the new thread", task.title);
+              if (title?.trim()) onCreate(title.trim());
+            }}
+          />
+        </div>
       )}
     </Menu>
-  );
-};
-
-const ThreadChoices = ({
-  workspace,
-  onPick,
-  onNew,
-}: {
-  workspace?: string;
-  onPick: (thread: Thread) => void;
-  onNew: () => void;
-}) => {
-  const [items, setItems] = useState<Thread[] | null>(null);
-  const [query, setQuery] = useState("");
-  useEffect(() => {
-    let cancelled = false;
-    fetchThreads({ workspace, status: "active,paused" })
-      .then((data) => !cancelled && setItems(data))
-      .catch(() => !cancelled && setItems([]));
-    return () => {
-      cancelled = true;
-    };
-  }, [workspace]);
-  const q = query.trim().toLowerCase();
-  const shown = (items ?? []).filter((t) => !q || t.title.toLowerCase().includes(q) || (t.goal ?? "").toLowerCase().includes(q));
-  return (
-    <div className="w-80">
-      <input autoFocus className="field mb-1 h-8 py-1 text-xs" placeholder="Find a thread…" value={query} onChange={(e) => setQuery(e.target.value)} />
-      <div className="scroll-thin max-h-72 overflow-y-auto">
-        {items === null ? (
-          <div className="skeleton m-1 h-8" />
-        ) : (
-          shown.map((t) => (
-            <MenuItem key={t.id} onSelect={() => onPick(t)}>
-              <Icon name="thread" size={13} className="shrink-0 text-accent-fg" />
-              <span className="min-w-0 flex-1 truncate">{t.title}</span>
-              <span className="shrink-0 text-2xs text-fg-faint">{t.stops.length} stops</span>
-            </MenuItem>
-          ))
-        )}
-        {items !== null && shown.length === 0 && <p className="px-2 py-2 text-xs text-fg-subtle">No active thread matches.</p>}
-      </div>
-      <div className="mt-1 border-t border-line/[0.07] pt-1">
-        <MenuItem onSelect={onNew}>
-          <Icon name="plus" size={13} /> New thread with this task
-        </MenuItem>
-      </div>
-    </div>
   );
 };
 

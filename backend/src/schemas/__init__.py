@@ -4,7 +4,6 @@ from src.schemas.agent import AgentEventOut, AgentOut, MessageCreate, MessageOut
 from src.schemas.task import (
     ActivityCreate,
     ActivityOut,
-    ActivityReject,
     ActivityReorder,
     ActivityUpdate,
     TaskCard,
@@ -16,7 +15,6 @@ from src.schemas.task import (
 __all__ = [
     "ActivityCreate",
     "ActivityOut",
-    "ActivityReject",
     "ActivityReorder",
     "ActivityUpdate",
     "AgentEventOut",

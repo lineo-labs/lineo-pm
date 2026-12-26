@@ -6,11 +6,10 @@ import { BrainstormList } from "./components/Brainstorms/BrainstormList";
 import { BrainstormView } from "./components/Brainstorms/BrainstormView";
 import { KnowledgeList } from "./components/Knowledge/KnowledgeList";
 import { PageView } from "./components/Knowledge/PageView";
-import { Digest } from "./components/Digest/Digest";
+import { ProjectView } from "./components/Project/ProjectView";
 import { ConnectAgents } from "./components/Run/ConnectAgents";
 import { TaskView } from "./components/Run/RunView";
 import { Sidebar } from "./components/Sidebar";
-import { ThreadList } from "./components/Threads/ThreadList";
 import { ThreadView } from "./components/Threads/ThreadView";
 import { Icon } from "./components/ui/Icon";
 import { Modal } from "./components/ui/Modal";
@@ -19,14 +18,13 @@ import { useBoardLive } from "./lib/useLive";
 
 export type Route =
   | { name: "board" }
-  | { name: "digest" }
   | { name: "task"; id: number }
   | { name: "brainstorms" }
   | { name: "brainstorm"; id: number }
-  | { name: "threads" }
   | { name: "thread"; id: number }
   | { name: "knowledge" }
-  | { name: "page"; id: number };
+  | { name: "page"; id: number }
+  | { name: "project" };
 
 /** Where the app is: a view inside a scope (one workspace, or all of them when undefined). */
 interface Location {
@@ -35,10 +33,9 @@ interface Location {
 }
 
 const parseRoute = (path: string): Route => {
-  if (path.startsWith("digest")) return { name: "digest" };
   if (path.startsWith("brainstorms")) return { name: "brainstorms" };
-  if (path.startsWith("threads")) return { name: "threads" };
   if (path.startsWith("knowledge")) return { name: "knowledge" };
+  if (path.startsWith("project")) return { name: "project" };
   const page = path.match(/^page\/(\d+)/);
   if (page) return { name: "page", id: Number(page[1]) };
   const thread = path.match(/^thread\/(\d+)/);
@@ -73,9 +70,8 @@ const buildHash = ({ workspace, route }: Location) =>
 const listOf = (route: Route): Route => {
   switch (route.name) {
     case "task":
-      return { name: "board" };
     case "thread":
-      return { name: "threads" };
+      return { name: "board" };
     case "brainstorm":
       return { name: "brainstorms" };
     case "page":
@@ -146,18 +142,21 @@ export const App = () => {
   const openTask = (id: number) => go({ name: "task", id });
   const openBoard = () => go({ name: "board" });
   const openWorkspaceBoard = (ws: string) => go({ name: "board" }, ws);
-  const openDigest = () => go({ name: "digest" });
   const openBrainstorms = () => go({ name: "brainstorms" });
   const openBrainstorm = (id: number) => go({ name: "brainstorm", id });
-  const openThreads = () => go({ name: "threads" });
+  // the thread may have changed (or be gone) while it was open: don't wait for the next resync
+  const leaveThread = () => {
+    openBoard();
+    board.refresh();
+  };
   const openThread = (id: number) => go({ name: "thread", id });
   const openKnowledge = () => go({ name: "knowledge" });
   const openPage = (id: number) => go({ name: "page", id });
+  const openProject = () => go({ name: "project" });
 
-  const waiting = board.tasks.reduce((n, t) => n + t.waitingApproval, 0);
   useEffect(() => {
-    if (route.name === "board") document.title = waiting ? `(${waiting}) Waiting · Lineo` : "Lineo";
-  }, [waiting, route.name]);
+    if (route.name === "board") document.title = "Lineo";
+  }, [route.name]);
 
   const main = board.error && !board.tasks.length ? (
     <div className="flex flex-1 items-center justify-center p-8 text-center">
@@ -195,6 +194,18 @@ export const App = () => {
       onOpenTask={openTask}
       onOpenBrainstorm={openBrainstorm}
     />
+  ) : route.name === "project" ? (
+    <ProjectView
+      key={workspace}
+      workspace={workspace}
+      workspaces={board.workspaces}
+      now={now}
+      onWorkspace={setWorkspace}
+      onOpenTask={openTask}
+      onOpenThread={openThread}
+      onOpenBrainstorm={openBrainstorm}
+      onOpenPage={openPage}
+    />
   ) : route.name === "knowledge" ? (
     <KnowledgeList workspace={workspace} now={now} onOpen={openPage} />
   ) : route.name === "thread" ? (
@@ -204,12 +215,11 @@ export const App = () => {
       boardTasks={board.tasks}
       agents={board.agents}
       now={now}
-      onBack={openThreads}
+      onBack={leaveThread}
       onOpenTask={openTask}
       onOpenBrainstorm={openBrainstorm}
+      onOpenPage={openPage}
     />
-  ) : route.name === "threads" ? (
-    <ThreadList workspace={workspace} now={now} onOpen={openThread} />
   ) : route.name === "brainstorm" ? (
     <BrainstormView
       key={route.id}
@@ -222,15 +232,6 @@ export const App = () => {
     />
   ) : route.name === "brainstorms" ? (
     <BrainstormList workspace={workspace} now={now} onOpen={openBrainstorm} onOpenTask={openTask} />
-  ) : route.name === "digest" ? (
-    <Digest
-      workspace={workspace}
-      now={now}
-      onOpenTask={openTask}
-      onOpenThread={openThread}
-      onOpenPage={openPage}
-      onOpenBrainstorm={openBrainstorm}
-    />
   ) : (
     <Board
       live={board}
@@ -253,10 +254,9 @@ export const App = () => {
             workspace={workspace}
             onWorkspace={setWorkspace}
             onBoard={openBoard}
-            onDigest={openDigest}
             onBrainstorms={openBrainstorms}
-            onThreads={openThreads}
             onKnowledge={openKnowledge}
+            onProject={openProject}
             route={route.name}
             onConnect={() => setConnectOpen(true)}
             now={now}

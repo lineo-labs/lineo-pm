@@ -42,7 +42,6 @@ export const AgentTree = ({ agents, activities, agentSeconds, now, selectedAgent
         {rows.map(({ agent, depth }) => {
           const live = isLive(agent, now);
           const current = agent.currentActivityId ? taskIndex.get(agent.currentActivityId) : undefined;
-          const held = activities.find((t) => t.approvalStatus === "pending" && t.approvalRequestedByAgentId === agent.id);
           const selected = agent.id === selectedAgentId;
           return (
             <li key={agent.id} className="relative" style={{ paddingLeft: depth * 16 }}>
@@ -60,9 +59,7 @@ export const AgentTree = ({ agents, activities, agentSeconds, now, selectedAgent
                 className={`w-full rounded-xl border px-2.5 py-2 text-left transition-all ${
                   selected
                     ? "border-accent/40 bg-accent/[0.07]"
-                    : held
-                      ? "border-st-hold/30 bg-st-hold/[0.05] hover:border-st-hold/50"
-                      : "border-transparent hover:border-line/[0.08] hover:bg-line/[0.03]"
+                    : "border-transparent hover:border-line/[0.08] hover:bg-line/[0.03]"
                 }`}
               >
                 <div className="flex items-center gap-2.5">
@@ -78,9 +75,7 @@ export const AgentTree = ({ agents, activities, agentSeconds, now, selectedAgent
                       ) : null}
                     </div>
                     <div className="truncate text-xs text-fg-subtle">
-                      {held ? (
-                        <span className="text-st-hold">Waiting for your approval</span>
-                      ) : current ? (
+                      {current ? (
                         <span className="text-fg-muted">
                           #{current.n} · {current.task.title}
                         </span>

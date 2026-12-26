@@ -121,7 +121,7 @@ export const LineoPlugin = async ({ client, directory, worktree, $ }) => {
       }
     },
 
-    // Held at a checkpoint: block every non-Lineo tool until the human decides.
+    // Task paused or stopped: block every non-Lineo tool until the human decides.
     "tool.execute.before": async (input, output) => {
       callArgs.set(input.callID, output.args ?? {});
       const out = await send("PreToolUse", {

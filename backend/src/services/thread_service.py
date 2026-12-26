@@ -15,9 +15,11 @@ from sqlalchemy.orm import Session
 
 from src.db.models import Agent, Brainstorm, BrainstormNote, Task, Thread, ThreadBrainstorm, ThreadNote
 from src.db.models.thread import THREAD_NOTE_KINDS, THREAD_STATUSES
-from src.services import brainstorm_service, plan_service
+from src.services import brainstorm_service, knowledge_service, plan_service
 from src.services.plan_service import NotFound, PlanError
 
+# pages listed to an agent reading a thread
+PAGES_SHOWN = 8
 STOP_ICONS = {"done": "✓", "in_progress": "▶", "paused": "Ⅱ", "todo": "○", "cancelled": "✗"}
 
 
@@ -30,6 +32,12 @@ def get(db: Session, thread_id: int) -> Thread:
 
 def _touch(thread: Thread) -> None:
     thread.updated_at = datetime.utcnow()
+
+
+def _moved(task: Task) -> None:
+    """The task changed line. A closed task keeps its date: it says when the work ended, not when it was filed."""
+    if task.status in plan_service.OPEN_TASK_STATUSES:
+        task.updated_at = datetime.utcnow()
 
 
 def _who(agent: Agent | None) -> str:
@@ -105,7 +113,7 @@ def add_task(db: Session, thread: Thread, task: Task, agent: Agent | None = None
     if task.thread_id != thread.id:
         last = db.query(func.max(Task.thread_order)).filter(Task.thread_id == thread.id).scalar() or 0
         task.thread_id, task.thread_order = thread.id, last + 1
-        task.updated_at = datetime.utcnow()
+        _moved(task)
         plan_service.log_event(db, "task_edit", f"{_who(agent)} put the task on thread #{thread.id} '{thread.title}'",
                                agent, task.id)
         _touch(thread)
@@ -121,7 +129,7 @@ def remove_task(db: Session, task: Task, agent: Agent | None = None) -> Task:
         if thread is not None:
             _touch(thread)
         task.thread_id, task.thread_order = None, 0
-        task.updated_at = datetime.utcnow()
+        _moved(task)
         plan_service.log_event(db, "task_edit", f"{_who(agent)} took the task off its thread", agent, task.id)
     db.commit()
     db.refresh(task)
@@ -323,6 +331,10 @@ def render(db: Session, thread: Thread, current_task_id: int | None = None) -> s
     feeds = brainstorms_of(db, thread.id)
     if feeds:
         lines.append("Fed by: " + ", ".join(f"brainstorm #{b.id} {brainstorm_service.title_of(b)}" for b in feeds))
+    pages = knowledge_service.pages_of_tasks(db, [t.id for t in tasks])
+    if pages:
+        more = f" and {len(pages) - PAGES_SHOWN} more" if len(pages) > PAGES_SHOWN else ""
+        lines.append("Knowledge its tasks wrote: " + ", ".join(f"p{p.id} {p.title}" for p in pages[:PAGES_SHOWN]) + more)
     return "\n".join(lines)
 
 

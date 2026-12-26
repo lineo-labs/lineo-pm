@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
 
 from src.db.models.base import Base
 
@@ -19,7 +19,10 @@ class TaskLabel(Base):
         created_at (datetime): When the label was added.
     """
     __tablename__ = "task_labels"
-    __table_args__ = (UniqueConstraint("task_id", "key", "value", name="uq_task_labels"),)
+    __table_args__ = (
+        UniqueConstraint("task_id", "key", "value", name="uq_task_labels"),
+        Index("ix_task_labels_key_value", "key", "value"),
+    )
 
     id = Column(Integer, primary_key=True)
     task_id = Column(Integer, ForeignKey("tasks.id", ondelete="CASCADE"), index=True, nullable=False)

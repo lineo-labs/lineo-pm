@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from src.db.database import get_db
 from src.db.models import KnowledgePage, PageItem, Task
-from src.services import knowledge_service, plan_service
+from src.services import knowledge_service, plan_service, thread_service
 
 router = APIRouter(tags=["knowledge"])
 
@@ -117,3 +117,10 @@ def task_pages(task_id: int, db: Session = Depends(get_db)):
     """Pages a task created or updated."""
     plan_service.get_task(db, task_id)
     return _out(db, knowledge_service.pages_of_task(db, task_id))
+
+
+@router.get("/threads/{thread_id}/pages", response_model=list[PageOut])
+def thread_pages(thread_id: int, db: Session = Depends(get_db)):
+    """Pages the tasks of a thread created or updated: nobody links them by hand."""
+    thread_service.get(db, thread_id)
+    return _out(db, knowledge_service.pages_of_tasks(db, [t.id for t in thread_service.tasks_of(db, thread_id)]))

@@ -2,7 +2,7 @@ export default {
   board: "Board & Tasks",
   activities: "Activities",
   agents: "Agents & Subagents",
-  steering: "Steering: Pause, Stop, Checkpoints",
+  steering: "Steering: Pause & Stop",
   memory: "Memory & Reasoning",
   brainstorms: "Brainstorms",
   threads: "Threads",

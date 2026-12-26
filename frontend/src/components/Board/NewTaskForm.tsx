@@ -20,7 +20,7 @@ export const NewTaskForm = ({ workspaces, defaultWorkspace, onSubmit, onCancel }
 
   const addDraft = () => {
     if (!draft.trim()) return;
-    setActivities((list) => [...list, { title: draft.trim(), checkpoint: false }]);
+    setActivities((list) => [...list, { title: draft.trim() }]);
     setDraft("");
   };
 
@@ -83,15 +83,6 @@ export const NewTaskForm = ({ workspaces, defaultWorkspace, onSubmit, onCancel }
               <li key={i} className="flex items-center gap-2 rounded-lg border border-line/[0.07] bg-surface-2 px-2.5 py-1.5 text-sm">
                 <span className="font-mono text-2xs text-fg-faint">{String(i + 1).padStart(2, "0")}</span>
                 <span className="min-w-0 flex-1 truncate">{a.title}</span>
-                <button
-                  type="button"
-                  aria-pressed={a.checkpoint}
-                  title="Checkpoint: agents wait for your approval before starting"
-                  onClick={() => setActivities((list) => list.map((x, j) => (j === i ? { ...x, checkpoint: !x.checkpoint } : x)))}
-                  className={`btn-icon h-6 w-6 ${a.checkpoint ? "text-st-hold hover:text-st-hold" : ""}`}
-                >
-                  <Icon name="flag" size={12} />
-                </button>
                 <button
                   type="button"
                   className="btn-icon h-6 w-6 hover:text-st-danger"

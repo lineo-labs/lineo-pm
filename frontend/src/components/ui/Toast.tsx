@@ -3,22 +3,28 @@ import { createContext, useCallback, useContext, useState, type ReactNode } from
 import { Icon } from "./Icon";
 
 type Tone = "error" | "success" | "info";
+/** Something to do about what the toast says, such as undoing it. */
+interface ToastAction {
+  label: string;
+  run: () => void;
+}
 interface ToastItem {
   id: number;
   tone: Tone;
   text: string;
+  action?: ToastAction;
 }
 
-const ToastContext = createContext<(text: string, tone?: Tone) => void>(() => undefined);
+const ToastContext = createContext<(text: string, tone?: Tone, action?: ToastAction) => void>(() => undefined);
 
 export const useToast = () => useContext(ToastContext);
 
 export const ToastProvider = ({ children }: { children: ReactNode }) => {
   const [items, setItems] = useState<ToastItem[]>([]);
-  const push = useCallback((text: string, tone: Tone = "info") => {
+  const push = useCallback((text: string, tone: Tone = "info", action?: ToastAction) => {
     const id = Date.now() + Math.random();
-    setItems((current) => [...current.slice(-3), { id, tone, text }]);
-    window.setTimeout(() => setItems((current) => current.filter((t) => t.id !== id)), tone === "error" ? 6000 : 3000);
+    setItems((current) => [...current.slice(-3), { id, tone, text, action }]);
+    window.setTimeout(() => setItems((current) => current.filter((t) => t.id !== id)), action ? 8000 : tone === "error" ? 6000 : 3000);
   }, []);
 
   return (
@@ -36,6 +42,18 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
               <Icon name={t.tone === "error" ? "alert" : t.tone === "success" ? "check" : "sparkle"} size={15} />
             </span>
             <span className="min-w-0 flex-1 text-fg">{t.text}</span>
+            {t.action && (
+              <button
+                type="button"
+                className="shrink-0 font-medium text-accent-fg hover:underline"
+                onClick={() => {
+                  setItems((current) => current.filter((x) => x.id !== t.id));
+                  t.action!.run();
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
             <button
               type="button"
               className="text-fg-subtle hover:text-fg"

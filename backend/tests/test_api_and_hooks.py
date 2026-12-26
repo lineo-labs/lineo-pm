@@ -17,14 +17,14 @@ def test_rest_board_and_activities(client, plan):
 
 
 def test_human_task_with_activities(client):
-    r = client.post("/api/tasks", json={"title": "t", "activities": [{"title": "x"}, {"title": "y", "checkpoint": True}]})
+    r = client.post("/api/tasks", json={"title": "t", "activities": [{"title": "x"}, {"title": "y", "description": "how"}]})
     acts = client.get(f"/api/tasks/{r.json()['id']}/activities").json()
-    assert [(x["title"], x["checkpoint"]) for x in acts] == [("x", False), ("y", True)]
+    assert [(x["title"], x["description"]) for x in acts] == [("x", None), ("y", "how")]
 
 
-def test_session_start_shows_board_and_workspace_from_cwd(client, plan):
+def test_session_start_shows_map_and_workspace_from_cwd(client, plan):
     out = context_of(hook(client, "SessionStart", source="startup"))
-    assert "agent_key is 'sess'" in out and "BOARD" in out and "demo" in out
+    assert "agent_key is 'sess'" in out and "PROJECT MAP — repo" in out and "demo" in out
     agent = next(x for x in client.get("/api/agents").json() if x["key"] == "sess")
     assert agent["workspace"] == "repo" and agent["task_id"] is None
 

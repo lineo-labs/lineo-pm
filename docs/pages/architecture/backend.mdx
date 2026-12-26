@@ -11,23 +11,22 @@ Python 3.11, FastAPI, SQLAlchemy 2 (sync sessions), Alembic, Pydantic v2, the of
 ```
 backend/
 ├── backend_main.py          # app: lifespan (migrate, MCP session manager), CORS, /mcp mount
-├── alembic/versions/        # 0001–0005 board, checkpoints, labels · 0006 brainstorms · 0007 threads
-│                            # 0008 distillation · 0009 knowledge pages · 0010–0011 token usage
+├── alembic/versions/        # 0001 the initial schema · 0002 projects
 ├── src/
 │   ├── setup.py             # settings (DATABASE_URL, LINEO_TOKEN, CORS_ORIGINS, MCP_ALLOWED_HOSTS…)
 │   ├── db/models/           # Task, Activity, Agent, AgentEvent, Message, TaskLabel,
 │   │                        # Brainstorm(+Note), Thread(+Note, +Brainstorm link),
-│   │                        # KnowledgePage(+Item, +Revision), TokenUsage, LineoTraffic
+│   │                        # KnowledgePage(+Item, +Revision), Project, TokenUsage, LineoTraffic
 │   ├── services/
 │   │   ├── plan_service.py        # tasks, activities, agents, holds, notices, conversation, similarity
 │   │   ├── brainstorm_service.py  # discussions outside tasks: filing, topic check, distillation, clean-up
 │   │   ├── thread_service.py      # lines of work: the line, notes, feeding brainstorms, agent context
 │   │   ├── knowledge_service.py   # knowledge pages: agent updates, related pages, Markdown
-│   │   ├── usage_service.py       # tokens per reply and Lineo's own traffic
-│   │   └── digest_service.py      # what changed in a period, across everything
+│   │   ├── map_service.py         # the project map given at session start, opening its entries
+│   │   └── usage_service.py       # tokens per reply and Lineo's own traffic
 │   ├── routers/
-│   │   ├── tasks.py         # board, task actions, agents, events, messages, sessions, usage, digest, SSE
-│   │   ├── activities.py    # activities CRUD, reorder, approve/reject, CSV export
+│   │   ├── tasks.py         # board, task actions, agents, events, messages, sessions, usage, SSE
+│   │   ├── activities.py    # activities CRUD, reorder, CSV export
 │   │   ├── brainstorms.py   # brainstorms, notes, conversation, clean-up
 │   │   ├── threads.py       # threads, the line, notes, brainstorm links, brainstorm → thread
 │   │   ├── knowledge.py     # pages, Markdown export, pages of a task
@@ -48,7 +47,7 @@ Every rule lives in a service, shared by REST, MCP and hooks. Domain errors are 
 - tasks: `create_task`, `join_task` (adopts the request that led to the task), `set_task_status`, `finish_task`, `board`, `merge_task`;
 - activities: `create_activity`, `edit_activity`, `delete_activity` (tombstone), `reorder_activities`;
 - agent work: `next_activity`, `claim_activity` (atomic conditional update), `complete_activity`;
-- checkpoints and holds: `request_approval`, `approve_activity`, `reject_activity`, `hold_reason`;
+- holds: `hold_reason` (task paused or stopped);
 - tracking: `changes_since`, `pending_notice`, `set_todos`, `add_transcript` (filed by time under the activity of that moment), messages, `task_timing`, `task_sessions`;
 - similarity: `rank_similar` — keywords weighted by rarity, title/head full weight, body half — used by tasks, brainstorms, threads and pages;
 - rendering of the text agents read: `render_task`, `render_board`, `render_agent_status`, `render_conversation`.
@@ -61,7 +60,7 @@ Every rule lives in a service, shared by REST, MCP and hooks. Domain errors are 
 
 **`usage_service`** — `add_usage` (one row per reply, by message id), `track`/`track_tool` (Lineo's traffic, tokens ≈ chars/4), `totals`, `breakdown`.
 
-**`digest_service`** — `digest` (threads that moved, other work, decisions, pages, discussions, open questions, totals) and `markdown`.
+**`map_service`** — `render_map` (the index a new session gets, within `MAP_BUDGET`: sections take one line each in turn), `open_item` (any entry by its reference), `describe` (what the project is).
 
 ## Live updates
 
@@ -73,4 +72,4 @@ Every rule lives in a service, shared by REST, MCP and hooks. Domain errors are 
 cd backend && uv run --group dev pytest
 ```
 
-Tests run against a temporary SQLite database migrated with Alembic, including a conversion from the original scenario-based schema.
+Tests run against a temporary SQLite database migrated with Alembic; one test checks that the migrations build exactly the schema of the models.

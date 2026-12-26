@@ -51,14 +51,14 @@ export const Stop = ({ status, size = 12, live = false }: { status: TaskStatus; 
 };
 
 /** The whole line in one row: stops joined by a track, solid up to the last done stop. */
-export const MiniLine = ({ stops }: { stops: { id: number; title: string; status: TaskStatus }[] }) => {
+export const MiniLine = ({ stops, compact = false }: { stops: { id: number; title: string; status: TaskStatus }[]; compact?: boolean }) => {
   if (!stops.length) return <span className="text-2xs text-fg-faint">No stops yet</span>;
   const lastDone = stops.map((s) => s.status).lastIndexOf("done");
   return (
-    <div className="flex items-center">
+    <div className={`flex items-center ${compact ? "flex-wrap gap-y-1.5" : ""}`}>
       {stops.map((s, i) => (
         <span key={s.id} className="flex items-center" title={`#${s.id} ${s.title} — ${s.status.replace("_", " ")}`}>
-          {i > 0 && <span className={`h-0.5 w-4 sm:w-6 ${i <= lastDone ? "bg-accent" : "bg-line/15"}`} />}
+          {i > 0 && <span className={`h-0.5 ${compact ? "w-2.5" : "w-4 sm:w-6"} ${i <= lastDone ? "bg-accent" : "bg-line/15"}`} />}
           <Stop status={s.status} />
         </span>
       ))}

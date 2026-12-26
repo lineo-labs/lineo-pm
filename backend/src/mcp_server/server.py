@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from src.db.database import SessionLocal
 from src.db.models import Agent
 from src.security import token_ok
-from src.services import brainstorm_service, digest_service, knowledge_service, plan_service, thread_service, usage_service
+from src.services import brainstorm_service, knowledge_service, map_service, plan_service, thread_service, usage_service
 from src.setup import setup
 
 INSTRUCTIONS = """Lineo is the board where a human watches and steers you and your subagents.
@@ -36,10 +36,10 @@ of ACTIVITIES: claim one before working on it (claim_activity), complete it with
 (complete_activity), add the ones you discover (add_activities), and finish the task with a
 summary (finish_task, which also completes your open activities).
 The human can edit activities, pause or stop the task, or message you at any time: when a tool
-answer contains a [LINEO] notice, follow it. Activities marked CHECKPOINT need the human's
-approval; when held, call wait_for_human and do nothing else until it says you can continue.
+answer contains a [LINEO] notice, follow it. When the task is paused, call
+wait_for_human and do nothing else until it says you can continue.
 Pass your agent_key to every tool; if you don't have one, call register_agent first.
-Lineo is also your memory: log_progress while you work, my_status to recall where you are,\nget_conversation to read the requests and replies behind any task. Conversation outside tasks\n(research, ideas) is kept as a BRAINSTORM when the human asks (/brainstorm → open_brainstorm):\nnote_ideas keeps what comes out of it, list_brainstorms finds it again.\nA THREAD is a line of work over several tasks toward a goal: when your task is on one you get its goal,\nsummary and other tasks; when you finish, bring its summary up to date (update_thread).\nKNOWLEDGE PAGES hold what the project knows by topic: you get the related ones when you start a task;\nwhen you finish one, update the pages it changed (update_page)."""
+Lineo is also your memory: the PROJECT MAP you get at the start lists what is known; open_item(ref) opens\nonly the entries your request needs. log_progress while you work, my_status to recall where you are,\nget_conversation to read the requests and replies behind any task. Conversation outside tasks\n(research, ideas) is kept as a BRAINSTORM when the human asks (/brainstorm → open_brainstorm):\nnote_ideas keeps what comes out of it, list_brainstorms finds it again.\nA THREAD is a line of work over several tasks toward a goal: when your task is on one you get its goal,\nsummary and other tasks; when you finish, bring its summary up to date (update_thread).\nKNOWLEDGE PAGES hold what the project knows by topic: you get the related ones when you start a task;\nwhen you finish one, update the pages it changed (update_page)."""
 
 mcp = MCPServer("lineo", instructions=INSTRUCTIONS)
 
@@ -111,18 +111,8 @@ def _with_notice(db: Session, agent: Agent, text: str) -> str:
     return "\n\n".join(parts)
 
 
-CHECKPOINT_HOLD = (
-    "CHECKPOINT: activity #{id} '{title}' needs the human's approval before you start it. "
-    "Do NOT start working on it and don't use other tools: call wait_for_human(activity_id={id}) now "
-    "and keep calling it until it answers approved or rejected."
-)
-
-
 def _line(activity) -> str:
     line = f"#{activity.id} {activity.title} — {activity.status}"
-    if activity.checkpoint and activity.status != "done":
-        line += " ⚑ checkpoint" + (f" ({activity.approval_status})" if activity.approval_status
-                                   else ", needs human approval")
     if activity.description:
         line += f"\n{activity.description}"
     if activity.result:
@@ -145,14 +135,41 @@ def register_agent(
     parent_agent_key: str | None = None,
     agent_key: str | None = None,
 ) -> str:
-    """Join Lineo (only needed if no [LINEO] context gave you an agent_key). Returns your key and the board."""
+    """Join Lineo (only needed if no [LINEO] context gave you an agent_key). Returns your key and the project map."""
 
     def op(db: Session) -> str:
         key = agent_key or f"{kind}-{uuid.uuid4().hex[:12]}"
         agent = plan_service.upsert_agent(db, key, name, kind, parent_agent_key, workspace)
         plan_service.log_event(db, "session_start", f"{agent.name} joined Lineo", agent)
         db.commit()
-        return f"agent_key: {agent.key}\n\n" + plan_service.render_board(db, agent.workspace)
+        return f"agent_key: {agent.key}\n\n" + map_service.render_map(db, agent.workspace)
+
+    return _run(op)
+
+
+@lineo_tool
+def open_item(agent_key: str, ref: str, conversation: bool = False) -> str:
+    """Open an entry of the project map by its reference: t12 task, a40 activity, th3 thread, b28 brainstorm,
+    p11 knowledge page. conversation=True adds the messages behind a task, activity or brainstorm: the why."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        text = map_service.open_item(db, ref, conversation)
+        db.commit()
+        return _with_notice(db, agent, text)
+
+    return _run(op)
+
+
+@lineo_tool
+def describe_project(agent_key: str, about: str) -> str:
+    """Write what this project is, in one or two sentences: the first line of the map every session gets.
+    Do it when the map says it is missing and you know the project, or when it is no longer true."""
+
+    def op(db: Session) -> str:
+        agent = plan_service.require_agent(db, agent_key)
+        project = map_service.describe(db, agent.workspace, about, agent)
+        return _with_notice(db, agent, f"Project '{project.workspace}': {project.about}")
 
     return _run(op)
 
@@ -239,8 +256,6 @@ def start_task(agent_key: str, title: str, description: str | None = None,
         db.refresh(agent)
         agent.last_seen_version = plan_service.get_task(db, task.id).version
         db.commit()
-        if first.approval_status == "pending" and first.assignee_agent_id != agent.id:
-            return text + "\n\n" + CHECKPOINT_HOLD.format(id=first.id, title=first.title)
         return text + f"\n\nYou are on #{first.id} {first.title} (claimed for you)."
 
     return _run(op)
@@ -308,9 +323,7 @@ def finish_task(agent_key: str, summary: str, force: bool = False) -> str:
         remaining = plan_service.unfinished_activities(db, agent)
         if remaining and not force:
             return ("Not finished: these activities are still open:\n"
-                    + "\n".join(f"- #{a.id} {a.title} — {a.status}"
-                                 + (" (waiting for human approval)" if a.approval_status == "pending" else "")
-                                 for a in remaining)
+                    + "\n".join(f"- #{a.id} {a.title} — {a.status}" for a in remaining)
                     + "\nComplete the ones you did (complete_activity), remove the ones no longer needed "
                     "(remove_activity), or call finish_task again with force=True and explain in the summary "
                     "why they stay open.")
@@ -344,8 +357,6 @@ def claim_activity(agent_key: str, activity_id: int) -> str:
     def op(db: Session) -> str:
         agent = plan_service.require_task_agent(db, agent_key)
         activity = plan_service.claim_activity(db, agent, activity_id)
-        if activity.approval_status == "pending" and activity.assignee_agent_id != agent.id:
-            return CHECKPOINT_HOLD.format(id=activity.id, title=activity.title)
         text = "Claimed:\n" + plan_service.render_activity_detail(db, activity)
         handover = plan_service.render_handover(db, activity)
         if handover:
@@ -650,21 +661,6 @@ def plan_tasks(agent_key: str, tasks: list[NewActivity], thread_id: int | None =
     return _run(op)
 
 
-@lineo_tool
-def get_digest(agent_key: str, days: int = 1, workspace: str | None = None) -> str:
-    """What changed in the last `days` days (1-90): threads that moved with their tasks, decisions and open
-    questions, other work, knowledge updated, discussions, tokens. Use it to pick up where the work was
-    ("what did we do yesterday?") or when the human asks for a report. workspace '*' for all."""
-
-    def op(db: Session) -> str:
-        agent = plan_service.require_agent(db, agent_key)
-        where = None if workspace == "*" else (workspace or agent.workspace)
-        db.commit()
-        return digest_service.markdown(digest_service.digest(db, max(1, min(days, 90)), where))
-
-    return _run(op)
-
-
 class NewPageItem(BaseModel):
     kind: str = Field(..., description="decision (with its why), pitfall, code (where it lives) or question")
     text: str = Field(..., min_length=1)
@@ -810,8 +806,8 @@ WAIT_SLICE_SECONDS = 240
 
 
 @lineo_tool
-async def wait_for_human(agent_key: str, activity_id: int | None = None) -> str:
-    """Wait while the human holds you: a paused task, or a CHECKPOINT activity you claimed (pass its id).
+async def wait_for_human(agent_key: str) -> str:
+    """Wait while the human keeps your task paused.
 
     Blocks for up to a few minutes. If it answers "still waiting", call it again.
     """
@@ -824,25 +820,8 @@ async def wait_for_human(agent_key: str, activity_id: int | None = None) -> str:
             hold = plan_service.hold_reason(db, agent)
             if hold is not None and hold[0] == "cancelled":
                 return True, hold[1]
-            if hold is not None and (hold[0] == "paused" or activity_id is None):
+            if hold is not None:
                 return False, ""
-            if activity_id is not None:
-                outcome, activity = plan_service.approval_outcome(db, agent, activity_id)
-                db.commit()
-                if outcome == "pending":
-                    return False, ""
-                if outcome == "approved":
-                    return True, _with_notice(db, agent, "APPROVED by the human. The activity is yours and in "
-                                              "progress:\n" + _line(activity))
-                if outcome == "rejected":
-                    note = f"\nHuman's note: {activity.approval_note}" if activity.approval_note else ""
-                    return True, _with_notice(db, agent, f"REJECTED by the human: don't start #{activity.id} "
-                                              f"{activity.title}.{note}\nRe-read the task (get_task) and follow "
-                                              "the human's indications.")
-                if outcome == "lifted":
-                    return True, "The human removed the checkpoint: call claim_activity again to start it."
-                if outcome == "removed":
-                    return True, _with_notice(db, agent, "The human removed this activity. Re-read the task.")
             db.commit()
             return True, _with_notice(db, agent, "You can continue: the human released the hold.")
 
@@ -853,8 +832,7 @@ async def wait_for_human(agent_key: str, activity_id: int | None = None) -> str:
         if done:
             return text
         if time.monotonic() >= deadline:
-            what = f"activity #{activity_id}" if activity_id else "your task"
-            return (f"Still waiting for the human on {what}. Call wait_for_human again; "
+            return ("Still waiting for the human on your task. Call wait_for_human again; "
                     "don't do anything else meanwhile.")
         await anyio.sleep(2)
 

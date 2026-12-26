@@ -20,7 +20,7 @@ Quickest way: ask opencode to the same message as every other agent: *"Connect t
 What the plugin does:
 
 - `session.created`: registers the session (child sessions are registered as subagents of their parent) and injects the protocol and plan as a message.
-- `tool.execute.before`: blocks every non-Lineo tool while the agent is held at a checkpoint.
+- `tool.execute.before`: blocks every non-Lineo tool while the task is paused or stopped.
 - `tool.execute.after`: logs the tool call and appends the `[LINEO]` notice (plan diff, human messages) to the tool output the model reads.
 - `session.idle`: asks Lineo whether the agent may stop; if not, sends the reason as a new prompt (once in a row).
 

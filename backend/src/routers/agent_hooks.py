@@ -4,8 +4,7 @@ Claude Code hooks (and the opencode plugin) POST their JSON input here. Lineo
 records the activity, builds the master → subagent tree, stores what agents
 write and reason (when the hook script forwards transcript entries), and
 answers with hook output that injects task changes and human messages into
-the running agent, or holds it when the human paused/stopped its task or a
-checkpoint is waiting for approval.
+the running agent, or holds it when the human paused/stopped its task.
 
 Agent identity: the master is keyed by the client session id, a subagent by
 `<session id>:<agent id>` (Claude Code) or by its own session id with a
@@ -21,7 +20,7 @@ from sqlalchemy.orm import Session
 from src.db.models import Activity, Agent, AgentEvent, Task
 from src.db.database import get_db
 from src.security import require_token
-from src.services import brainstorm_service, plan_service, thread_service, usage_service
+from src.services import brainstorm_service, map_service, plan_service, thread_service, usage_service
 
 router = APIRouter(prefix="/agent-hooks", tags=["agent-hooks"], dependencies=[Depends(require_token)])
 
@@ -68,32 +67,21 @@ def _tool_summary(tool_name: str, tool_input: dict | None) -> str:
 
 
 def protocol(agent: Agent) -> str:
-    """Instructions injected at session start so agents use the board."""
+    """How to use Lineo, injected at session start. Every session pays for it: keep it short."""
     return (
-        "You are connected to LINEO, the board where the human watches and steers you and your subagents.\n"
-        f"Your Lineo agent_key is '{agent.key}'. Pass it as `agent_key` to every Lineo MCP tool.\n"
-        "Protocol:\n"
-        "1. Every piece of WORK is a TASK on the board (plain questions and explanations are not: just answer). "
-        "Before doing work — editing files, running commands that change things — if an open task below matches "
-        "it, `join_task` (it also resumes where a previous session stopped, and reopens finished work you are "
-        "extending); otherwise `start_task` with a clear "
-        "title and your first activities (the first one is claimed for you). Questions, research and "
-        "discussions are kept as a BRAINSTORM only when the human asks: `/brainstorm [topic]` (or \"keep this "
-        "discussion\") means call `open_brainstorm`; from then on keep ideas, decisions, open questions and references "
-        "with `note_ideas` (and title it once the topic is clear). Without it nothing is filed: if a discussion "
-        "produces ideas worth keeping, suggest `/brainstorm` to the human once. When Lineo asks you to distill a "
-        "discussion, do it with `note_ideas` (new notes, answered questions, a short summary).\n"
-        "2. A task is an ordered list of ACTIVITIES. Before starting one call `claim_activity`; finish it with "
-        "`complete_activity` and a short result. Add activities you discover with `add_activities`. "
-        "When the whole task is done, `finish_task` with a summary (it completes your in-progress activity; "
-        "activities still open must be completed or removed first).\n"
-        "3. Subagents join your task automatically: tell them which activity id to claim.\n"
-        "4. The human may edit activities, pause or stop the task, or message you at any time: you'll see a "
-        "[LINEO] notice. Follow it; answer human messages with `send_message`.\n"
-        "5. Lineo is your memory: log short notes with `log_progress` (done / next / caveats) and call `my_status` "
-        "whenever you need to recall where you are.\n"
-        "6. Activities marked CHECKPOINT need the human's approval: `claim_activity` puts them on hold; then call "
-        "`wait_for_human` and do nothing else until it says you can continue. Same when the task is paused."
+        f"LINEO is this project's memory and board. Your agent_key is '{agent.key}': pass it to every Lineo tool.\n"
+        "- CONTEXT: before re-reading the project or asking the human again, `open_item` what your request needs.\n"
+        "- WORK (editing files, commands that change things) goes on a TASK: `join_task` if an open one matches (it "
+        "also resumes or reopens it), otherwise `start_task` with a title and the first activities. Questions need "
+        "no task: just answer.\n"
+        "- One ACTIVITY at a time: `claim_activity`, work, `complete_activity` with a short result; `add_activities` "
+        "you discover; `finish_task` with a summary once all are done or removed. Subagents join your task: tell "
+        "them which activity id to claim.\n"
+        "- DISCUSSIONS are kept only if the human asks (`/brainstorm`, \"keep this discussion\"): `open_brainstorm`, "
+        "then `note_ideas`. If others produce ideas worth keeping, suggest `/brainstorm` once.\n"
+        "- [LINEO] notices bring the human's edits, messages and requests: follow them, answer with `send_message`. "
+        "If the task is paused call `wait_for_human` and do nothing else.\n"
+        "- `log_progress` keeps short notes (done / next / caveats); `my_status` gives them back."
     )
 
 
@@ -107,7 +95,7 @@ def _context_for(db: Session, agent: Agent, with_status: bool = False) -> str:
             parts.append(thread)
         agent.last_seen_version = task.version
     else:
-        parts.append(plan_service.render_board(db, agent.workspace))
+        parts.append(map_service.render_map(db, agent.workspace))
     if with_status:
         parts.append(plan_service.render_agent_status(db, agent))
     return "\n\n".join(parts)

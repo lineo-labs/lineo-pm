@@ -12,10 +12,9 @@ interface SidebarProps {
   workspace?: string;
   onWorkspace: (workspace?: string) => void;
   onBoard: () => void;
-  onDigest: () => void;
   onBrainstorms: () => void;
-  onThreads: () => void;
   onKnowledge: () => void;
+  onProject: () => void;
   route: Route["name"];
   onConnect: () => void;
   now: number;
@@ -28,17 +27,16 @@ export const Sidebar = ({
   workspace,
   onWorkspace,
   onBoard,
-  onDigest,
   onBrainstorms,
-  onThreads,
   onKnowledge,
+  onProject,
   route,
   onConnect,
   now,
 }: SidebarProps) => {
   const open = (ws?: string) =>
     tasks.filter((t) => (ws ? t.workspace === ws : true) && ["todo", "in_progress", "paused"].includes(t.status)).length;
-  const waiting = tasks.reduce((n, t) => n + t.waitingApproval + (t.status === "paused" ? 1 : 0), 0);
+  const paused = tasks.filter((t) => t.status === "paused").length;
   const live = agents.filter((a) => isLive(a, now)).length;
 
   const Item = ({ active, onClick, icon, label, count }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string; count?: number }) => (
@@ -116,17 +114,11 @@ export const Sidebar = ({
 
       <nav className="flex flex-col gap-px px-2">
         <Item
-          active={route === "board" || route === "task"}
+          active={route === "board" || route === "task" || route === "thread"}
           onClick={onBoard}
           icon={<Icon name="layers" size={15} />}
           label="Board"
           count={open(workspace)}
-        />
-        <Item
-          active={route === "threads" || route === "thread"}
-          onClick={onThreads}
-          icon={<Icon name="thread" size={15} />}
-          label="Threads"
         />
         <Item
           active={route === "knowledge" || route === "page"}
@@ -140,10 +132,10 @@ export const Sidebar = ({
           icon={<Icon name="brain" size={15} />}
           label="Brainstorms"
         />
-        <Item active={route === "digest"} onClick={onDigest} icon={<Icon name="list" size={15} />} label="Digest" />
+        <Item active={route === "project"} onClick={onProject} icon={<Icon name="map" size={15} />} label="Project map" />
       </nav>
 
-      {(waiting > 0 || live > 0) && (
+      {(paused > 0 || live > 0) && (
         <div className="mx-3 mt-3 flex flex-col gap-1.5 rounded-xl border border-line/[0.07] bg-surface-2/60 p-2.5 text-xs">
           {live > 0 && (
             <span className="flex items-center gap-2 text-fg-muted">
@@ -151,10 +143,10 @@ export const Sidebar = ({
               {live} agent{live === 1 ? "" : "s"} working
             </span>
           )}
-          {waiting > 0 && (
+          {paused > 0 && (
             <span className="flex items-center gap-2 text-st-hold">
-              <Icon name="flag" size={12} />
-              {waiting} waiting for you
+              <Icon name="pause" size={12} />
+              {paused} paused
             </span>
           )}
         </div>

@@ -46,24 +46,23 @@ Agents put their own work on a shared board, through MCP and hooks, while they w
          ▲                 (ideas,        (a line    (the      (the steps,
          │                  decisions)     of work)   work)     claimed by agents)
          │                                                          │
-         └──────── knowledge pages · conversation · digest ◄────────┘
+         └──────────── knowledge pages · conversation ◄─────────────┘
                    what the next agent and you get back
 ```
 
 | | |
 |---|---|
 | 👀 **See** | A live board of tasks and their activities, the master → subagent tree, what each agent thought and did on each step, time and **tokens** per task and activity. |
-| 🎮 **Steer** | Edit the plan, message an agent, pause or stop a task, put a **checkpoint** before a step — changes reach the running agent on its next action. Holds are enforced by hooks, not suggested in a prompt. |
-| 🧠 **Remember** | The **conversation** behind every task; **brainstorms** that keep your discussions and distill them into ideas and decisions; **threads** that hold a line of work and its "where we are"; **knowledge pages** — the project's manual, written by the agent that finishes a task; a **digest** of what changed. |
+| 🎮 **Steer** | Edit the plan, message an agent, pause or stop a task — changes reach the running agent on its next action. Holds are enforced by hooks, not suggested in a prompt. |
+| 🧠 **Remember** | The **conversation** behind every task; **brainstorms** that keep your discussions and distill them into ideas and decisions; **threads** that hold a line of work and its "where we are"; **knowledge pages** — the project's manual, written by the agent that finishes a task. |
 
 ## A day with Lineo
 
 1. **You think out loud.** "How should agents remember past work?" — the agent answers; type `/brainstorm` and Lineo files the discussion as a **brainstorm**, and the agent notes the ideas, decisions and open questions that come out of it.
 2. **It becomes a plan.** *Turn into a thread*: "Lineo as a memory", with a goal and a few planned tasks.
-3. **An agent works.** It starts a task on the thread, gets the thread's goal and what the other tasks produced, claims activities, spawns subagents. You watch the board, add an activity, put a checkpoint before the risky step, approve it.
+3. **An agent works.** It starts a task on the thread, gets the thread's goal and what the other tasks produced, claims activities, spawns subagents. You watch the board, add an activity, send a message, pause it if it goes the wrong way.
 4. **It closes the loop.** On `finish_task` Lineo asks it to update the thread's "where we are" and the **knowledge page** the task changed.
 5. **Tomorrow, a new chat.** "Let's continue the memory work" — the agent finds the thread, joins the next task, and gets the decisions, the pitfalls and the code pointers before touching anything.
-6. **Friday.** The **digest** tells the week by line of work — tasks, decisions, pages, open questions, tokens — ready to paste in a report.
 
 ## Quick start
 
@@ -94,11 +93,10 @@ Manual setup and other clients: [integrations/README.md](integrations/README.md)
 | | What it is | |
 |---|---|---|
 | **Task** | A piece of work, started by an agent or written by you. Questions are not work: they don't become tasks. | [Board & tasks](https://lineo-labs.github.io/lineo-pm/concepts/board) |
-| **Activity** | An ordered step of a task, claimed by one agent; can be a checkpoint waiting for your approval. | [Activities](https://lineo-labs.github.io/lineo-pm/concepts/activities) |
+| **Activity** | An ordered step of a task, claimed by one agent. | [Activities](https://lineo-labs.github.io/lineo-pm/concepts/activities) |
 | **Brainstorm** | A discussion outside tasks you keep with `/brainstorm [topic]`, distilled by the agent into ideas, decisions, questions. | [Brainstorms](https://lineo-labs.github.io/lineo-pm/concepts/brainstorms) |
 | **Thread** | A line of work toward a goal across many tasks, with a living "where we are". | [Threads](https://lineo-labs.github.io/lineo-pm/concepts/threads) |
 | **Knowledge page** | What the project knows about one topic: how it works, decisions and their why, pitfalls, code. | [Knowledge pages](https://lineo-labs.github.io/lineo-pm/concepts/knowledge) |
-| **Digest** | What changed in a period, by line of work. | [Board & tasks](https://lineo-labs.github.io/lineo-pm/concepts/board) |
 
 ## Works with your agents
 
@@ -106,7 +104,7 @@ Manual setup and other clients: [integrations/README.md](integrations/README.md)
 |---|---|---|
 | **[Claude Code](https://claude.com/claude-code)** | Hooks + MCP — [`integrations/claude-code`](integrations/claude-code) | Everything: tracking, live steering, enforced holds, subagent tree, reasoning, conversation, tokens |
 | **[opencode](https://opencode.ai)** | Plugin + MCP — [`integrations/opencode`](integrations/opencode/README.md) | Everything (tokens included) |
-| **Cursor, Codex, any MCP client** | Streamable HTTP MCP server at `/mcp` | Tasks, activities, brainstorms, threads, knowledge, messages, checkpoints |
+| **Cursor, Codex, any MCP client** | Streamable HTTP MCP server at `/mcp` | Tasks, activities, brainstorms, threads, knowledge, messages, pause and stop |
 
 Three channels, one source of truth: agents **act** through the MCP server, their clients **report** through hooks (and Lineo pushes your changes back after each tool call), you **watch and steer** in the UI, live over Server-Sent Events. Lineo measures its own share of the tokens, so you can see what the protocol costs. → [How it works](https://lineo-labs.github.io/lineo-pm/architecture/system-overview)
 

@@ -106,9 +106,6 @@ def test_hold_reasons(db):
     assert ps.hold_reason(db, agent)[0] == "paused"
     ps.resume_task(db, task)
     assert task.status == "in_progress" and ps.hold_reason(db, agent) is None
-    ps.edit_activity(db, a, {"checkpoint": True})
-    ps.claim_activity(db, agent, a.id)
-    assert ps.hold_reason(db, agent)[0] == "approval"
     ps.set_task_status(db, task, "cancelled")
     assert ps.hold_reason(db, agent)[0] == "cancelled"
 
@@ -168,9 +165,9 @@ def test_own_task_status_change_is_not_notified(db):
 def test_notice_is_a_diff_unless_many_changes(db):
     task, (a, b, c) = make_task(db)
     agent = agent_on(db, "s1", task)
-    ps.edit_activity(db, b, {"description": "use postgres", "checkpoint": True})
+    ps.edit_activity(db, b, {"description": "use postgres"})
     notice = ps.pending_notice(db, agent)
-    assert "use postgres" in notice and "CHECKPOINT" in notice and "get_task" in notice
+    assert "use postgres" in notice and "get_task" in notice
     assert "TASK #" not in notice  # no full task for a small change
     for i in range(ps.FULL_TASK_THRESHOLD + 1):
         ps.create_activity(db, task.id, f"n{i}")
@@ -205,10 +202,10 @@ def test_finish_refuses_with_open_activities(db):
     assert task.status == "done" and a.status == "done"
 
 
-def test_finish_counts_blocked_and_pending_approval_as_open(db):
+def test_finish_counts_blocked_as_open(db):
     task, (a, b) = make_task(db, ("a", "b"))
     agent = agent_on(db, "s1", task)
     ps.complete_activity(db, agent, a.id, "ok")
-    ps.edit_activity(db, b, {"checkpoint": True})
-    ps.claim_activity(db, agent, b.id)  # held: approval pending
+    ps.claim_activity(db, agent, b.id)
+    ps.edit_activity(db, b, {"status": "blocked"}, agent=agent)
     assert [x.id for x in ps.unfinished_activities(db, agent)] == [b.id]

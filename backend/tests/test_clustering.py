@@ -1,4 +1,4 @@
-"""Duplicates, merging, resuming from another session, digest."""
+"""Duplicates, merging, resuming from another session."""
 
 from datetime import datetime, timedelta
 
@@ -119,20 +119,3 @@ async def test_active_agents_keep_their_activities(client, plan):
         await session.call_tool("join_task", {"agent_key": two, "task_id": task["id"]})
     first = next(x for x in client.get("/api/agents").json() if x["key"] == one)
     assert client.get(f"/api/tasks/{task['id']}/activities/{a['id']}").json()["assignee_agent_id"] == first["id"]
-
-
-def test_digest(client, plan, db):
-    task, (a, *_rest) = plan
-    agent = ps.upsert_agent(db, "s1", "claude", workspace="repo")
-    ps.join_task(db, agent, task["id"])
-    ps.claim_activity(db, agent, a["id"])
-    ps.complete_activity(db, agent, a["id"], "a shipped")
-    ps.finish_task(db, agent, "all done", force=True)
-    data = client.get("/api/digest?days=1").json()
-    item = next(t for t in data["other_tasks"] if t["id"] == task["id"])
-    assert item["status"] == "done" and item["summary"] == "all done" and "claude" in item["agents"]
-    assert data["totals"]["tasks_finished"] == 1
-    md = client.get("/api/digest.md?days=7&workspace=repo").text
-    assert "# What changed the last 7 days — repo" in md and "## Other work" in md
-    assert f"- ✓ #{task['id']} demo — all done" in md
-    assert client.get("/api/digest?days=1&workspace=other").json()["other_tasks"] == []

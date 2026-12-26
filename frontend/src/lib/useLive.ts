@@ -11,11 +11,12 @@ import {
   fetchTaskAgents,
   fetchTaskEvents,
   fetchTaskTiming,
+  fetchThreads,
   fetchWorkspaces,
   taskStreamUrl,
   toEvent,
 } from "./api";
-import type { Activity, Agent, AgentEvent, Message, Task, TaskCard, TaskTiming } from "./types";
+import type { Activity, Agent, AgentEvent, Message, Task, TaskCard, TaskTiming, Thread } from "./types";
 
 const MAX_EVENTS = 500;
 // the server pings every few seconds: silence this long means the connection is stuck (proxy, sleep, …)
@@ -106,6 +107,7 @@ function useStream(enabled: boolean, lastId: React.MutableRefObject<number>, str
 
 export interface BoardLive {
   tasks: TaskCard[];
+  threads: Thread[];
   agents: Agent[];
   events: AgentEvent[]; // newest first
   workspaces: string[];
@@ -118,6 +120,7 @@ export interface BoardLive {
 /** The whole board, kept live. */
 export function useBoardLive(): BoardLive {
   const [tasks, setTasks] = useState<TaskCard[]>([]);
+  const [threads, setThreads] = useState<Thread[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [workspaces, setWorkspaces] = useState<string[]>([]);
@@ -126,9 +129,10 @@ export function useBoardLive(): BoardLive {
   const [error, setError] = useState<string | null>(null);
   const lastId = useRef(0);
 
-  const fetchTasks = useCallback(() => Promise.all([fetchBoard(), fetchWorkspaces()]), []);
-  const loadTasks = useLatest(fetchTasks, ([t, w]) => {
+  const fetchTasks = useCallback(() => Promise.all([fetchBoard(), fetchThreads(), fetchWorkspaces()]), []);
+  const loadTasks = useLatest(fetchTasks, ([t, th, w]) => {
     setTasks(t);
+    setThreads(th);
     setWorkspaces(w);
   });
   const loadAgents = useLatest(fetchAllAgents, setAgents);
@@ -170,7 +174,7 @@ export function useBoardLive(): BoardLive {
     [],
   );
 
-  return { tasks, agents, events, workspaces, loading, connected, error, refresh };
+  return { tasks, threads, agents, events, workspaces, loading, connected, error, refresh };
 }
 
 export interface TaskLive {

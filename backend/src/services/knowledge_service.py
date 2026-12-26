@@ -52,8 +52,16 @@ def task_ids_of(db: Session, page_id: int) -> list[int]:
 
 def pages_of_task(db: Session, task_id: int) -> list[KnowledgePage]:
     """Pages a task created or updated."""
-    ids = [row[0] for row in db.query(PageRevision.page_id).filter(PageRevision.task_id == task_id).distinct()]
-    return db.query(KnowledgePage).filter(KnowledgePage.id.in_(ids)).order_by(KnowledgePage.title).all() if ids else []
+    return sorted(pages_of_tasks(db, [task_id]), key=lambda p: p.title)
+
+
+def pages_of_tasks(db: Session, task_ids: list[int]) -> list[KnowledgePage]:
+    """Pages any of these tasks created or updated, last updated first."""
+    if not task_ids:
+        return []
+    ids = [row[0] for row in db.query(PageRevision.page_id).filter(PageRevision.task_id.in_(task_ids)).distinct()]
+    return (db.query(KnowledgePage).filter(KnowledgePage.id.in_(ids))
+            .order_by(KnowledgePage.updated_at.desc(), KnowledgePage.id.desc()).all()) if ids else []
 
 
 # --------------------------------------------------------------------------- writing (agents only)

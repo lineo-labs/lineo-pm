@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from src.db.database import get_db
-from src.schemas.task import ActivityCreate, ActivityOut, ActivityReject, ActivityReorder, ActivityUpdate
+from src.schemas.task import ActivityCreate, ActivityOut, ActivityReorder, ActivityUpdate
 from src.services import plan_service
 
 router = APIRouter(prefix="/tasks/{task_id}/activities", tags=["activities"])
@@ -23,7 +23,7 @@ def list_activities(task_id: int, db: Session = Depends(get_db)):
 @router.post("", response_model=ActivityOut, status_code=201)
 def create_activity(task_id: int, payload: ActivityCreate, db: Session = Depends(get_db)):
     return plan_service.create_activity(db, task_id, payload.title, payload.description,
-                                        after_activity_id=payload.after_activity_id, checkpoint=payload.checkpoint)
+                                        after_activity_id=payload.after_activity_id)
 
 
 @router.post("/reorder", response_model=list[ActivityOut])
@@ -67,14 +67,3 @@ def update_activity(task_id: int, activity_id: int, payload: ActivityUpdate, db:
 def delete_activity(task_id: int, activity_id: int, db: Session = Depends(get_db)):
     plan_service.delete_activity(db, plan_service.get_activity(db, activity_id, task_id))
     return None
-
-
-@router.post("/{activity_id}/approve", response_model=ActivityOut)
-def approve_activity(task_id: int, activity_id: int, db: Session = Depends(get_db)):
-    """Approve a checkpoint: the waiting agent starts the activity."""
-    return plan_service.approve_activity(db, plan_service.get_activity(db, activity_id, task_id))
-
-
-@router.post("/{activity_id}/reject", response_model=ActivityOut)
-def reject_activity(task_id: int, activity_id: int, payload: ActivityReject, db: Session = Depends(get_db)):
-    return plan_service.reject_activity(db, plan_service.get_activity(db, activity_id, task_id), payload.note)

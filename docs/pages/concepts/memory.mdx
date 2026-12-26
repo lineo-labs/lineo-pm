@@ -10,9 +10,33 @@ Lineo is not only your view of the agents — it is also the agents' memory of t
 
 While working, an agent leaves short notes on its activity with `log_progress` — what it did, what's next, caveats. You see them live in the feed and in the activity detail.
 
+## The project map
+
+A new session starts with the **project map**: not the content of the memory, but its index. It says what the project is, which tasks are open, where the threads stand, what was finished last, the latest decisions, the knowledge pages and the discussions. Each entry has a reference and roughly how many tokens it costs to open:
+
+```
+PROJECT MAP — shop: Online shop, FastAPI backend and React UI.
+~n = tokens to open it with open_item(ref)
+
+OPEN TASKS
+  t12 Rate limiting on the API — in_progress 2/5  ~210
+
+RECENT DECISIONS
+  - Limits per API key, not per IP: customers share proxies (b7)
+
+KNOWLEDGE
+  p3 Authentication  ~280
+```
+
+The agent opens only what your request needs: `open_item("p3")`. References are `t` task, `a` activity, `th` thread, `b` brainstorm, `p` knowledge page; with `conversation=true` a task, activity or brainstorm also brings the messages behind it.
+
+The map is composed from the data every time, so it can't fall behind it, and it stays within a fixed budget (500 estimated tokens): a bigger project shows a selection and says how many entries are left out. The line about the project is written by an agent with `describe_project`, or by you.
+
+**Project map** in the sidebar shows the map of a workspace: click an entry to open it, edit the description, or switch to the exact text agents read.
+
 ## Where am I?
 
-`my_status` returns, for the calling agent: its task, the activity it is on with its notes, holds (pause, checkpoint), the activities it completed and its to-do list. After a **context compaction** (or a resumed session) the `SessionStart` hook injects the same status automatically, so the agent picks up where it left off.
+`my_status` returns, for the calling agent: its task, the activity it is on with its notes, holds (pause, stop), the activities it completed and its to-do list. After a **context compaction** (or a resumed session) the `SessionStart` hook injects the same status automatically, so the agent picks up where it left off.
 
 ## Handover
 

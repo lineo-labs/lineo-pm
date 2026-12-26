@@ -7,6 +7,7 @@ import {
   deleteThreadNote,
   fetchBrainstorms,
   fetchThread,
+  fetchThreadPages,
   linkThreadBrainstorm,
   planThreadTask,
   removeThreadTask,
@@ -16,7 +17,7 @@ import {
   updateThreadNote,
 } from "../../lib/api";
 import { TASK_STATUS_LABEL, isLive, isTyping, timeAgo } from "../../lib/format";
-import type { Agent, Brainstorm, TaskCard, ThreadDetail, ThreadNote, ThreadStatus } from "../../lib/types";
+import type { Agent, Brainstorm, KnowledgePage, TaskCard, ThreadDetail, ThreadNote, ThreadStatus } from "../../lib/types";
 import { Icon } from "../ui/Icon";
 import { Menu, MenuItem } from "../ui/Menu";
 import { useToast } from "../ui/Toast";
@@ -31,19 +32,23 @@ interface ThreadViewProps {
   onBack: () => void;
   onOpenTask: (id: number) => void;
   onOpenBrainstorm: (id: number) => void;
+  onOpenPage: (id: number) => void;
 }
 
 const REFRESH_MS = 10000;
 
 /** One line of work: goal, where we are, its stops, and what feeds it. */
-export const ThreadView = ({ threadId, boardTasks, agents, now, onBack, onOpenTask, onOpenBrainstorm }: ThreadViewProps) => {
+export const ThreadView = ({ threadId, boardTasks, agents, now, onBack, onOpenTask, onOpenBrainstorm, onOpenPage }: ThreadViewProps) => {
   const toast = useToast();
   const [thread, setThread] = useState<ThreadDetail | null>(null);
+  const [pages, setPages] = useState<KnowledgePage[]>([]);
   const onError = useCallback((err: unknown) => toast(err instanceof Error ? err.message : "API error", "error"), [toast]);
 
   const load = useCallback(async () => {
     try {
-      setThread(await fetchThread(threadId));
+      const [detail, written] = await Promise.all([fetchThread(threadId), fetchThreadPages(threadId)]);
+      setThread(detail);
+      setPages(written);
     } catch (err) {
       onError(err);
     }
@@ -79,6 +84,8 @@ export const ThreadView = ({ threadId, boardTasks, agents, now, onBack, onOpenTa
   const apply = async (change: () => Promise<ThreadDetail>, message?: string) => {
     try {
       setThread(await change());
+      // its pages follow from its tasks
+      setPages(await fetchThreadPages(threadId));
       if (message) toast(message, "success");
     } catch (err) {
       onError(err);
@@ -95,7 +102,7 @@ export const ThreadView = ({ threadId, boardTasks, agents, now, onBack, onOpenTa
         <div className="flex items-center gap-3">
           <nav className="flex min-w-0 items-center gap-2 text-sm">
             <button type="button" onClick={onBack} className="text-fg-subtle transition-colors hover:text-fg">
-              Threads
+              Board
             </button>
             {thread.workspace && (
               <>
@@ -284,6 +291,25 @@ export const ThreadView = ({ threadId, boardTasks, agents, now, onBack, onOpenTa
             exclude={new Set(thread.fedBy.map((b) => b.id))}
             onPick={(b) => apply(() => linkThreadBrainstorm(thread.id, b.id), "Linked")}
           />
+
+          <h2 className="panel-title mb-3 mt-8">Knowledge</h2>
+          {pages.length === 0 && <p className="text-sm text-fg-subtle">The pages its tasks write show up here by themselves.</p>}
+          <ul className="flex flex-col gap-1.5">
+            {pages.map((p) => (
+              <li key={p.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpenPage(p.id)}
+                  title={p.what}
+                  className="flex w-full items-center gap-2 rounded-lg border border-line/[0.07] bg-surface/60 px-3 py-2 text-left transition-colors hover:border-line/[0.14] hover:bg-surface-2"
+                >
+                  <Icon name="book" size={13} className="shrink-0 text-accent-fg" />
+                  <span className="min-w-0 flex-1 truncate text-sm">{p.title}</span>
+                  <span className="shrink-0 text-2xs text-fg-faint">{timeAgo(p.updatedAt, now)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
 
           <NotesSection
             title="Open questions"

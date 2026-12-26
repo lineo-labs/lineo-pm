@@ -95,7 +95,6 @@ export const PlanEditor = ({
         {activities.map((task, index) => {
           const owner = task.assigneeAgentId ? byId.get(task.assigneeAgentId) : undefined;
           const proposer = task.changedBy === "agent" && task.changedByAgentId ? byId.get(task.changedByAgentId) : undefined;
-          const held = task.approvalStatus === "pending";
           const fresh = task.changedAtVersion > openedAtVersion;
           const last = index === activities.length - 1;
           return (
@@ -123,9 +122,7 @@ export const PlanEditor = ({
                 onDrop={() => drop(task.id)}
                 className={`group relative flex gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-line/[0.025] ${
                   dragId === task.id ? "opacity-40" : ""
-                } ${overId === task.id && dragId !== task.id ? "ring-1 ring-accent/50" : ""} ${fresh ? "animate-flash" : ""} ${
-                  held ? "bg-st-hold/[0.04]" : ""
-                }`}
+                } ${overId === task.id && dragId !== task.id ? "ring-1 ring-accent/50" : ""} ${fresh ? "animate-flash" : ""}`}
               >
                 <span className="absolute -left-4 top-3 cursor-grab text-fg-faint opacity-0 transition-opacity group-hover:opacity-100">
                   <Icon name="grip" size={14} />
@@ -138,9 +135,9 @@ export const PlanEditor = ({
                       onClick={toggle}
                       className="relative z-[1] mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-canvas transition-transform hover:scale-110"
                       aria-label={`Status: ${STATUS_LABEL[task.status]}. Change status`}
-                      title={held ? "Waiting for your approval" : STATUS_LABEL[task.status]}
+                      title={STATUS_LABEL[task.status]}
                     >
-                      <StatusIcon status={task.status} held={held} />
+                      <StatusIcon status={task.status} />
                     </button>
                   )}
                 >
@@ -168,11 +165,9 @@ export const PlanEditor = ({
                       initial={task}
                       submitLabel="Save"
                       onCancel={() => setEditingId(null)}
-                      onSubmit={(title, description, checkpoint) => {
+                      onSubmit={(title, description) => {
                         setEditingId(null);
-                        run(() =>
-                          updateActivity(taskId, task.id, { title, description: description || null, checkpoint }),
-                        );
+                        run(() => updateActivity(taskId, task.id, { title, description: description || null }));
                       }}
                     />
                   ) : (
@@ -189,17 +184,6 @@ export const PlanEditor = ({
                         >
                           {task.title}
                         </button>
-                        {task.checkpoint && task.status !== "done" && (
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-px text-2xs font-medium ${
-                              held ? "bg-st-hold/15 text-st-hold" : "bg-st-hold/[0.08] text-st-hold/80"
-                            }`}
-                            title="The agent stops before this step and waits for your approval"
-                          >
-                            <Icon name="flag" size={11} />
-                            {held ? "Waiting for you" : task.approvalStatus === "approved" ? "Approved" : "Checkpoint"}
-                          </span>
-                        )}
                         {proposer && !owner && (
                           <span className="inline-flex items-center gap-1 rounded-md bg-accent/10 px-1.5 py-px text-2xs text-accent-fg">
                             <Icon name="sparkle" size={10} />
@@ -239,15 +223,6 @@ export const PlanEditor = ({
 
                 {editingId !== task.id && (
                   <div className="flex shrink-0 items-start gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-                    <button
-                      type="button"
-                      className={`btn-icon ${task.checkpoint ? "text-st-hold hover:text-st-hold" : ""}`}
-                      title={task.checkpoint ? "Remove checkpoint" : "Add checkpoint — agents wait for your approval"}
-                      aria-pressed={task.checkpoint}
-                      onClick={() => run(() => updateActivity(taskId, task.id, { checkpoint: !task.checkpoint }))}
-                    >
-                      <Icon name="flag" size={14} />
-                    </button>
                     <button type="button" className="btn-icon" title="Edit" onClick={() => setEditingId(task.id)}>
                       <Icon name="pencil" size={13} />
                     </button>
@@ -275,9 +250,9 @@ export const PlanEditor = ({
                   <StepForm
                     submitLabel="Insert"
                     onCancel={() => setInsertAfter(undefined)}
-                    onSubmit={(title, description, checkpoint) => {
+                    onSubmit={(title, description) => {
                       setInsertAfter(undefined);
-                      run(() => createActivity(taskId, { title, description, afterActivityId: task.id, checkpoint }));
+                      run(() => createActivity(taskId, { title, description, afterActivityId: task.id }));
                     }}
                   />
                 </div>
@@ -292,8 +267,8 @@ export const PlanEditor = ({
           <StepForm
             submitLabel="Add activity"
             onCancel={() => setInsertAfter(undefined)}
-            onSubmit={(title, description, checkpoint) => {
-              run(() => createActivity(taskId, { title, description, checkpoint }));
+            onSubmit={(title, description) => {
+              run(() => createActivity(taskId, { title, description }));
             }}
             keepOpen
           />
@@ -316,9 +291,9 @@ export const PlanEditor = ({
 };
 
 interface StepFormProps {
-  initial?: Pick<Activity, "title" | "description" | "checkpoint">;
+  initial?: Pick<Activity, "title" | "description">;
   submitLabel: string;
-  onSubmit: (title: string, description: string, checkpoint: boolean) => void;
+  onSubmit: (title: string, description: string) => void;
   onCancel: () => void;
   keepOpen?: boolean;
 }
@@ -326,15 +301,13 @@ interface StepFormProps {
 const StepForm = ({ initial, submitLabel, onSubmit, onCancel, keepOpen = false }: StepFormProps) => {
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
-  const [checkpoint, setCheckpoint] = useState(initial?.checkpoint ?? false);
 
   const submit = () => {
     if (!title.trim()) return;
-    onSubmit(title.trim(), description.trim(), checkpoint);
+    onSubmit(title.trim(), description.trim());
     if (keepOpen) {
       setTitle("");
       setDescription("");
-      setCheckpoint(false);
     }
   };
 
@@ -365,18 +338,6 @@ const StepForm = ({ initial, submitLabel, onSubmit, onCancel, keepOpen = false }
         className="mt-1 w-full resize-none text-sm text-fg-muted placeholder:text-fg-faint focus:outline-none"
       />
       <div className="mt-2 flex items-center gap-2 border-t border-line/[0.06] pt-2.5">
-        <button
-          type="button"
-          onClick={() => setCheckpoint((v) => !v)}
-          aria-pressed={checkpoint}
-          className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors ${
-            checkpoint ? "border-st-hold/40 bg-st-hold/10 text-st-hold" : "border-line/10 text-fg-subtle hover:text-fg-muted"
-          }`}
-          title="Agents stop before this step and wait for your approval"
-        >
-          <Icon name="flag" size={12} />
-          Checkpoint
-        </button>
         <span className="ml-auto hidden text-2xs text-fg-faint sm:block">
           <span className="kbd">Esc</span> cancel
         </span>

@@ -5,18 +5,22 @@ import { Icon } from "../ui/Icon";
 import { LabelChips } from "../ui/LabelChips";
 import { TaskStatusIcon } from "../ui/StatusIcon";
 import { TokenChip } from "../ui/TokenChip";
+import { type TaskAction, TaskActions } from "./TaskActions";
 
 interface TaskCardViewProps {
   task: TaskCard;
   agents: Map<number, Agent>;
   now: number;
   onOpen: () => void;
-  onAction: (action: "pause" | "resume" | "cancel" | "reopen") => void;
+  onAction: (action: TaskAction) => void;
   onLabel?: (label: Label) => void;
-  onThread?: (threadId: number) => void;
+  /** Asks which thread to put the task on; the card can be dragged onto one too. */
+  onAddToThread: () => void;
+  onDrag: (dragging: boolean) => void;
+  dragging: boolean;
 }
 
-export const TaskCardView = ({ task, agents, now, onOpen, onAction, onLabel, onThread }: TaskCardViewProps) => {
+export const TaskCardView = ({ task, agents, now, onOpen, onAction, onLabel, onAddToThread, onDrag, dragging }: TaskCardViewProps) => {
   const members = task.agentIds.map((id) => agents.get(id)).filter((a): a is Agent => !!a);
   const working = members.some((a) => isLive(a, now));
   const author = task.createdByAgentId ? agents.get(task.createdByAgentId) : undefined;
@@ -26,12 +30,17 @@ export const TaskCardView = ({ task, agents, now, onOpen, onAction, onLabel, onT
   return (
     <article
       onClick={onOpen}
-      onKeyDown={(e) => e.key === "Enter" && onOpen()}
+      onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && onOpen()}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", `#${task.id} ${task.title}`);
+        onDrag(true);
+      }}
+      onDragEnd={() => onDrag(false)}
       tabIndex={0}
       aria-label={task.title}
-      className={`group relative cursor-pointer rounded-xl border bg-surface p-3 shadow-card transition-all duration-150 hover:-translate-y-px hover:border-line/[0.14] hover:bg-surface-2 ${
-        task.waitingApproval ? "border-st-hold/40 shadow-glow" : "border-line/[0.07]"
-      } ${task.status === "cancelled" ? "opacity-60" : ""}`}
+      className={`group relative cursor-pointer rounded-xl border border-line/[0.07] bg-surface p-3 shadow-card transition-all duration-150 hover:-translate-y-px hover:border-line/[0.14] hover:bg-surface-2 ${dragging ? "opacity-40" : task.status === "cancelled" ? "opacity-60" : ""}`}
     >
       <div className="flex items-start gap-2">
         <span className="mt-0.5 shrink-0">
@@ -39,21 +48,6 @@ export const TaskCardView = ({ task, agents, now, onOpen, onAction, onLabel, onT
         </span>
         <h3 className="line-clamp-2 min-w-0 flex-1 text-sm font-medium leading-5 text-fg">{task.title}</h3>
       </div>
-
-      {task.threadId && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onThread?.(task.threadId!);
-          }}
-          className="mt-1.5 inline-flex max-w-full items-center gap-1 rounded-md bg-accent/10 px-1.5 py-px text-2xs text-accent-fg transition-colors hover:bg-accent/20"
-          title={`On thread “${task.threadTitle}” — click to show only its tasks`}
-        >
-          <Icon name="thread" size={11} />
-          <span className="truncate">{task.threadTitle}</span>
-        </button>
-      )}
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-2xs">
         {task.workspace && (
@@ -67,12 +61,6 @@ export const TaskCardView = ({ task, agents, now, onOpen, onAction, onLabel, onT
           {task.createdBy === "agent" ? author?.name ?? "agent" : "you"}
         </span>
         <LabelChips labels={task.labels} keys={["branch", "model", "session"]} max={4} onSelect={onLabel} />
-        {task.waitingApproval > 0 && (
-          <span className="inline-flex items-center gap-1 rounded-md bg-st-hold/15 px-1.5 py-px font-medium text-st-hold">
-            <Icon name="flag" size={10} />
-            Waiting for you
-          </span>
-        )}
       </div>
 
       {task.currentActivity && task.status === "in_progress" && (
@@ -122,30 +110,15 @@ export const TaskCardView = ({ task, agents, now, onOpen, onAction, onLabel, onT
         <span className="text-2xs text-fg-faint">{timeAgo(task.updatedAt, now)}</span>
       </div>
 
-      {open && (
+      {task.status !== "cancelled" && (
         <div
-          className="absolute right-2 top-2 flex gap-0.5 rounded-lg border border-line/10 bg-surface-3 p-0.5 opacity-0 shadow-pop transition-opacity focus-within:opacity-100 group-hover:opacity-100"
+          className="absolute right-2 top-2 flex gap-0.5 rounded-lg border border-line/10 bg-surface-3 p-0.5 opacity-0 shadow-pop transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
           onClick={(e) => e.stopPropagation()}
         >
-          {task.status === "paused" ? (
-            <button type="button" className="btn-icon h-6 w-6 text-st-done" title="Resume" onClick={() => onAction("resume")}>
-              <Icon name="play" size={12} />
-            </button>
-          ) : (
-            <button type="button" className="btn-icon h-6 w-6" title="Pause — agents wait" onClick={() => onAction("pause")}>
-              <Icon name="pause" size={13} />
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn-icon h-6 w-6 hover:text-st-danger"
-            title="Stop — agents stop working on it"
-            onClick={() => {
-              if (confirm(`Stop “${task.title}”? Its agents will stop working on it.`)) onAction("cancel");
-            }}
-          >
-            <Icon name="stop" size={12} />
+          <button type="button" className="btn-icon h-6 w-6" title="Add to a thread" aria-label="Add to a thread" onClick={onAddToThread}>
+            <Icon name="thread" size={13} />
           </button>
+          {open && <TaskActions task={task} onAction={onAction} />}
         </div>
       )}
     </article>

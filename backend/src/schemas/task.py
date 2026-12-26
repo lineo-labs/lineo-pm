@@ -11,7 +11,6 @@ ACTIVITY_STATUS_PATTERN = "^(todo|in_progress|blocked|done)$"
 class ActivityDraft(BaseModel):
     title: str = Field(..., min_length=1, max_length=255)
     description: Optional[str] = None
-    checkpoint: bool = False
 
 
 class TaskCreate(BaseModel):
@@ -69,12 +68,11 @@ class LabelValue(BaseModel):
 
 
 class TaskCard(TaskOut):
-    """A task as shown on the board, with a digest of its activities and agents."""
+    """A task as shown on the board, with a summary of its activities and agents."""
 
     activities_total: int = 0
     activities_done: int = 0
     current_activity: Optional[str] = None
-    waiting_approval: int = 0
     agent_ids: List[int] = Field(default_factory=list)
     labels: List[LabelOut] = Field(default_factory=list)
     elapsed_seconds: int = 0
@@ -100,7 +98,6 @@ class ActivityCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=255)
     description: Optional[str] = None
     after_activity_id: Optional[int] = None
-    checkpoint: bool = False
 
 
 class ActivityUpdate(BaseModel):
@@ -109,11 +106,6 @@ class ActivityUpdate(BaseModel):
     status: Optional[str] = Field(None, pattern=ACTIVITY_STATUS_PATTERN)
     result: Optional[str] = None
     assignee_agent_id: Optional[int] = None
-    checkpoint: Optional[bool] = None
-
-
-class ActivityReject(BaseModel):
-    note: Optional[str] = None
 
 
 class ActivityOut(BaseModel):
@@ -132,11 +124,6 @@ class ActivityOut(BaseModel):
     changed_at_version: int
     actual_start: Optional[datetime] = None
     actual_end: Optional[datetime] = None
-    checkpoint: bool = False
-    approval_status: Optional[str] = None
-    approval_requested_by_agent_id: Optional[int] = None
-    approval_requested_at: Optional[datetime] = None
-    approval_note: Optional[str] = None
 
 
 class ActivityReorder(BaseModel):

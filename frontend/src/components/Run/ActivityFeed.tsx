@@ -35,8 +35,6 @@ const TYPE_META: Record<string, { icon: IconName; tone: string }> = {
   plan_edit: { icon: "pencil", tone: "text-accent-fg" },
   note: { icon: "note", tone: "text-fg-muted" },
   todos: { icon: "list", tone: "text-accent-fg" },
-  approval_request: { icon: "flag", tone: "text-st-hold" },
-  approval: { icon: "flag", tone: "text-st-hold" },
   stop_blocked: { icon: "alert", tone: "text-st-blocked" },
   session_start: { icon: "bot", tone: "text-st-done" },
   subagent_start: { icon: "bot", tone: "text-st-done" },

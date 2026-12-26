@@ -117,3 +117,35 @@ async def test_a_brainstorm_becomes_a_thread_and_can_feed_several(client):
     assert len(other["fed_notes"]) == 2
     unlinked = client.delete(f"/api/threads/{other['id']}/brainstorms/{brainstorm_id}").json()
     assert unlinked["fed_by"] == []
+
+
+async def test_a_thread_gathers_the_pages_its_tasks_wrote(client):
+    hook(client, "SessionStart", source="startup")
+    async with Client(mcp) as session:
+        async def call(tool, **args):
+            return text(await session.call_tool(tool, {"agent_key": "sess", **args}))
+
+        task = task_id_of(await call("start_task", title="Login", force=True))
+        await call("update_page", title="Authentication", what="how users sign in")
+        await call("update_page", title="Sessions", what="how long they last")
+        await call("finish_task", summary="done", force=True)
+        other = task_id_of(await call("start_task", title="Unrelated", force=True))
+        await call("update_page", title="Billing", what="invoices")
+        thread = client.post("/api/threads", json={"title": "Access", "workspace": "repo"}).json()["id"]
+        assert client.get(f"/api/threads/{thread}/pages").json() == []
+
+        ended = client.get(f"/api/tasks/{task}").json()["updated_at"]
+        client.post(f"/api/threads/{thread}/tasks", json={"task_id": task})
+        assert [p["title"] for p in client.get(f"/api/threads/{thread}/pages").json()] == ["Sessions", "Authentication"]
+        seen = await call("get_thread", thread_id=thread)
+        assert "Knowledge its tasks wrote:" in seen and "Authentication" in seen and "Billing" not in seen
+
+        # filing finished work (and taking it back) doesn't change when it ended; open work counts as touched
+        assert client.get(f"/api/tasks/{task}").json()["updated_at"] == ended
+        client.delete(f"/api/threads/{thread}/tasks/{task}")
+        assert client.get(f"/api/tasks/{task}").json()["updated_at"] == ended
+        assert client.get(f"/api/threads/{thread}/pages").json() == []
+        before = client.get(f"/api/tasks/{other}").json()["updated_at"]
+        client.post(f"/api/threads/{thread}/tasks", json={"task_id": other})
+        assert client.get(f"/api/tasks/{other}").json()["updated_at"] > before
+    assert client.get("/api/threads/999/pages").status_code == 404

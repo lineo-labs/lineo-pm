@@ -2,21 +2,12 @@ import type { ActivityStatus, TaskStatus } from "../../lib/types";
 
 interface StatusIconProps {
   status: ActivityStatus;
-  held?: boolean;
   size?: number;
 }
 
-/** Linear-style status glyph: hollow ring, progress pie, check, alert, hold. */
-export const StatusIcon = ({ status, held = false, size = 16 }: StatusIconProps) => {
+/** Linear-style status glyph: hollow ring, progress pie, check, alert. */
+export const StatusIcon = ({ status, size = 16 }: StatusIconProps) => {
   const common = { width: size, height: size, viewBox: "0 0 16 16", "aria-hidden": true } as const;
-  if (held) {
-    return (
-      <svg {...common} className="text-st-hold">
-        <circle cx="8" cy="8" r="6.25" fill="currentColor" fillOpacity="0.15" stroke="currentColor" strokeWidth="1.5" />
-        <path d="M6.3 5.5v5M9.7 5.5v5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-      </svg>
-    );
-  }
   switch (status) {
     case "done":
       return (

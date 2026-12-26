@@ -1,5 +1,5 @@
 ---
-title: "Steering: Pause, Stop, Checkpoints"
+title: "Steering: Pause & Stop"
 ---
 
 # Steering agents mid-run
@@ -25,7 +25,7 @@ NEW MESSAGES:
 - HUMAN: keep the pages short
 ```
 
-The notice lists only what *others* changed since the version the agent last saw — with position, instructions and checkpoint flag — and is delivered once. The whole task is included only when many activities changed. Agents also get it in the answer of any Lineo MCP tool, so even clients without hooks follow your edits.
+The notice lists only what *others* changed since the version the agent last saw — with position and instructions — and is delivered once. The whole task is included only when many activities changed. Agents also get it in the answer of any Lineo MCP tool, so even clients without hooks follow your edits.
 
 Messages go to everyone on the task or to one agent (pick the recipient in the composer).
 
@@ -42,17 +42,6 @@ While paused, edit the activities or write to the agent; then **Resume** and it 
 ## Stop
 
 **Stop** a task when its work should end now. Its agents are told to stop, summarize what they did and end their turn; the `Stop` hook lets them go and frees them for new work. The task moves to *Stopped*; you can **Reopen** it later.
-
-## Checkpoints
-
-Flag an activity with ⚑ (in the activity's hover actions, or when creating it). When an agent claims it:
-
-1. the activity is **not** assigned; the agent is told to call `wait_for_human` and its other tools are blocked;
-2. you see a yellow request: *"claude wants to start 03 Write tests"*, and the page title shows the count;
-3. you decide:
-   - **Approve** — the activity is assigned to the waiting agent and starts;
-   - **Reject** with an optional note — the activity stays to do, the agent receives your note and re-reads the task;
-   - **remove the flag** — the hold is lifted and the agent can claim normally.
 
 ## Keeping agents going
 

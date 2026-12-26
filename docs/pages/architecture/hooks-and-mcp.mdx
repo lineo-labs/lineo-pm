@@ -29,7 +29,7 @@ agent calls a tool ──► PreToolUse  ──► hold? ── yes ──► de
                                          └─ no ──► tool runs
                    ──► PostToolUse ──► log tool call, to-do list, transcript, tokens
                                     ──► changes or messages? ── yes ──► additionalContext: [LINEO] notice
-agent ends turn   ──► Stop        ──► stopped task → let go · paused/checkpoint → block
+agent ends turn   ──► Stop        ──► stopped task → let go · paused → block
                                     ──► open work or unread messages → block once
                                     ──► long undistilled discussion → ask once to distill it
 ```
