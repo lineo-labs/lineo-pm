@@ -32,7 +32,6 @@ import { AgentTree } from "./AgentTree";
 import { Conversation } from "./Conversation";
 import { MergeDialog } from "./MergeDialog";
 import { PlanEditor } from "./PlanEditor";
-import { Timeline } from "./Timeline";
 
 interface TaskViewProps {
   taskId: number;
@@ -45,12 +44,11 @@ interface TaskViewProps {
   onOpenPage: (id: number) => void;
 }
 
-type Tab = "conversation" | "activity" | "timeline";
+type Tab = "conversation" | "activity";
 
 const TABS: [Tab, string][] = [
   ["conversation", "Conversation"],
   ["activity", "Activity"],
-  ["timeline", "Timeline"],
 ];
 
 const STATE_TONE: Record<Task["status"], string> = {
@@ -110,7 +108,7 @@ export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask, onOpenBra
       } else if (e.key === "m") {
         e.preventDefault();
         composerRef.current?.focus();
-      } else if (["1", "2", "3"].includes(e.key)) setTab(TABS[Number(e.key) - 1][0]);
+      } else if (["1", "2"].includes(e.key)) setTab(TABS[Number(e.key) - 1][0]);
       else if (e.key === "Escape" && openActivityId == null) onBack();
     };
     window.addEventListener("keydown", onKey);
@@ -307,7 +305,7 @@ export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask, onOpenBra
             </div>
             {tab === "conversation" ? (
               <Conversation taskId={task.id} agents={agents} events={live.events} messages={live.messages} now={now} />
-            ) : tab === "activity" ? (
+            ) : (
               <ActivityFeed
                 agents={agents}
                 events={live.events}
@@ -315,8 +313,6 @@ export const TaskView = ({ taskId, now, onBack, onDeleted, onOpenTask, onOpenBra
                 selectedAgentId={selectedAgentId}
                 onClearAgent={() => setSelectedAgentId(undefined)}
               />
-            ) : (
-              <Timeline agents={agents} activities={activities} events={live.events} now={now} onOpenActivity={setOpenActivityId} />
             )}
           </section>
           {isOpen && (
