@@ -8,13 +8,13 @@ Endpoint: `http://localhost:8000/mcp` (Streamable HTTP). If `LINEO_TOKEN` is set
 
 For a short job the whole protocol is two calls: `start_task` (with one activity, claimed for you) and `finish_task`.
 
-Every tool takes the caller's `agent_key` (injected by the hooks at session start, or returned by `register_agent`). Answers are plain text meant for the model; when the task changed or messages arrived since the agent last looked, the answer ends with a `[LINEO]` notice, followed by the hold reason if the human paused or stopped the task.
+Every tool takes the caller's `agent_key` (injected by the hooks at session start, or returned by `register_agent`). Answers are plain text meant for the model, and tools that write answer with a receipt (what changed, the new ids), not with the whole item: `open_item` shows it; when the task changed or messages arrived since the agent last looked, the answer ends with a `[LINEO]` notice, followed by the hold reason if the human paused or stopped the task.
 
 ## Identity and board
 
 | Tool | Arguments | Description |
 |---|---|---|
-| `register_agent` | `name?`, `kind?`, `workspace?`, `parent_agent_key?`, `agent_key?` | Join Lineo without hooks; returns the key and the project map |
+| `register_agent` | `name?`, `kind?`, `workspace?`, `parent_agent_key?`, `agent_key?` | Join Lineo without hooks; returns the key, the rules and the project map |
 | `open_item` | `agent_key`, `ref`, `conversation?` | Open an entry of the [project map](/concepts/memory#the-project-map): `t12` task, `a40` activity, `th3` thread, `b28` brainstorm, `p11` knowledge page. `conversation=true` adds the messages behind a task, activity or brainstorm |
 | `describe_project` | `agent_key`, `about` | Write what the workspace is (at most 400 characters): the first line of the map |
 | `list_tasks` | `agent_key`, `status?`, `workspace?`, `branch?`, `session?`, `since?`, `until?` | Tasks of the agent's workspace (`'*'` for all), newest first. `status`: `open` (default), `finished`, `all` or a comma list (`todo,done`); finished tasks show their date and summary. `branch` / `session` (`'mine'` for the agent's own) filter by label; `since` / `until` (`YYYY-MM-DD` or ISO datetime, a bare `until` date includes that day) bound the last update |

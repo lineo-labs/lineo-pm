@@ -41,9 +41,12 @@ async def test_a_long_discussion_is_distilled_once_when_the_agent_stops(client):
                            summary="Threads group tasks toward a goal; who creates them is open.",
                            notes=[{"text": "a thread is a line of work"},
                                   {"kind": "question", "text": "who creates the threads?"}])
-        question_id = int(first.split("❓ questions:\n- [#")[1].split("]")[0])
-        idea_id = int(first.split("💡 ideas:\n- [#")[1].split("]")[0])
-        assert "Where the discussion is: Threads group tasks" in first and "0 messages since" in first
+        # a short receipt, with the ids to resolve or supersede them later
+        idea_id, question_id = (int(first.split(f" {kind}")[0].split("#")[-1]) for kind in ("idea", "question"))
+        assert "summary saved" in first and "who creates" not in first
+        whole = await call("open_item", ref=f"b{brainstorm_id}")
+        assert "Where the discussion is: Threads group tasks" in whole and "0 messages since" in whole
+        assert f"[#{question_id}] who creates the threads?" in whole
 
         # the human answers: a later distillation turns the question into a decision
         exchange(client, "both create them, and yes a brainstorm can feed several", "Noted.")
@@ -52,8 +55,10 @@ async def test_a_long_discussion_is_distilled_once_when_the_agent_stops(client):
         second = await call("note_ideas", brainstorm_id=brainstorm_id, resolve=[question_id], supersede=[idea_id],
                             notes=[{"kind": "decision", "text": "both the human and agents create threads"},
                                    {"text": "a thread is a metro line of tasks"}])
-        assert f"[#{question_id}] who creates the threads? (answered)" in second
-        assert f"[#{idea_id}] a thread is a line of work (superseded)" in second
+        assert f"answered #{question_id}; superseded #{idea_id}" in second
+        whole = await call("get_brainstorm", brainstorm_id=brainstorm_id)
+        assert f"[#{question_id}] who creates the threads? (answered)" in whole
+        assert f"[#{idea_id}] a thread is a line of work (superseded)" in whole
         wrong = await call("note_ideas", brainstorm_id=brainstorm_id, resolve=[idea_id])
         assert wrong.is_error and "only questions can be resolved" in text(wrong)
 
@@ -86,6 +91,35 @@ async def test_another_brainstorm_and_tasks_ask_to_distill_what_they_leave(clien
         hook(client, "UserPromptSubmit", session_id="s2", prompt="ok")
         started = await call("start_task", key="s2", title="Knowledge pages", force=True)
         assert "This task comes out of a discussion" in started and "note_ideas(brainstorm_id=" in started
+
+
+async def test_a_distilled_discussion_is_asked_again_only_after_several_requests(client):
+    hook(client, "SessionStart", source="startup")
+    async with Client(mcp) as session:
+        async def call(tool, **args):
+            return text(await session.call_tool(tool, {"agent_key": "sess", **args}))
+
+        hook(client, "UserPromptSubmit", prompt="/brainstorm pricing")
+        await call("open_brainstorm", topic="pricing")
+        noted = await call("note_ideas", title="Pricing", notes=[{"text": "per seat"}])
+        brainstorm_id = int(noted.split("BRAINSTORM #")[1].split()[0])
+        # an agent that says a lot while it works adds nothing to distill
+        chatty = [{"kind": "text", "text": f"step {i}"} for i in range(12)]
+        hook(client, "UserPromptSubmit", prompt="ok")
+        assert hook(client, "Stop", transcript=chatty) == {}
+        started = await call("start_task", title="Pricing page", brainstorm_id=brainstorm_id, force=True)
+        assert "Distill brainstorm" not in started
+        await call("finish_task", summary="done", force=True)
+
+        # requests do: three are enough when a task comes out of it, six to hold an agent that stops
+        # (the latest request goes with the task it starts)
+        for i in range(4):
+            assert exchange(client, f"and what about case {i}?", "Good point.") == {}
+        started = await call("start_task", title="Discounts", brainstorm_id=brainstorm_id, force=True)
+        assert f"Distill brainstorm #{brainstorm_id}" in started
+        await call("finish_task", summary="done", force=True)
+        outs = [exchange(client, f"one more thing {i}", "Sure.") for i in range(6)]
+        assert [bool(o) for o in outs].count(True) == 1 and "Distill brainstorm" in str(outs)
 
 
 def test_the_human_edits_notes_and_summary(client, db):

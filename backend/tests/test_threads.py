@@ -31,8 +31,10 @@ async def test_an_agent_works_along_a_thread(client):
         started = await call("start_thread", title="Lineo as a memory", goal="a new agent finds the why of past work",
                              task_ids=[first], planned=[{"title": "Knowledge pages"}, {"title": "Wiki export"}])
         thread_id = int(started.split("THREAD #")[1].split()[0])
-        assert "✓ #%d Conversation per task — done: requests and replies kept per task" % first in started
-        assert "○" in started and "Knowledge pages — todo" in started
+        assert f"#{first} Conversation per task (done)" in started and "Knowledge pages (todo)" in started
+        whole = await call("get_thread", thread_id=thread_id)
+        assert f"✓ #{first} Conversation per task — done" in whole and "requests and replies kept per task" in whole
+        assert "○" in whole and "Knowledge pages — todo" in whole
 
         # new work that looks part of the thread gets a hint; with thread_id it gets the context
         hinted = await call("start_task", title="Compile knowledge pages for the memory", force=True)
@@ -45,7 +47,9 @@ async def test_an_agent_works_along_a_thread(client):
         updated = await call("update_thread", thread_id=thread_id, summary="Conversation and pages done; export missing",
                              notes=[{"kind": "question", "text": "Markdown or HTML export?"},
                                     {"kind": "decision", "text": "pages are compiled by the finishing agent"}])
-        assert "Where we are: Conversation and pages done" in updated and "❓ Markdown or HTML export?" in updated
+        assert "summary saved; 2 notes added" in updated and "Markdown" not in updated
+        whole = await call("get_thread", thread_id=thread_id)
+        assert "Where we are: Conversation and pages done" in whole and "❓ Markdown or HTML export?" in whole
 
         listed = await call("list_threads")
         assert f"#{thread_id} Lineo as a memory — active, 2 done · 0 now · 2 planned" in listed

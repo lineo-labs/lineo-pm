@@ -37,7 +37,8 @@ async def test_pages_grow_with_the_work_and_reach_the_next_agent(client):
                                   {"kind": "code", "text": "backend/src/services/plan_service.py: rank_similar"},
                                   {"kind": "question", "text": "semantic matching at hundreds of tasks?"}])
         page_id = int(created.split("PAGE #")[1].split()[0])
-        assert f"← task #{first}" in created
+        assert "4 items added" in created and " pitfall, #" in created and "weighted by rarity" not in created
+        assert f"← task #{first}" in await call("get_page", page_id=page_id)
         assert (await call("update_page", page_id=page_id)).is_error  # nothing to change
 
         # the next related task gets the essentials, and is asked to update the page when done
@@ -53,7 +54,9 @@ async def test_pages_grow_with_the_work_and_reach_the_next_agent(client):
         question = int(page.split("❓ [#")[1].split("]")[0])
         updated = await call("update_page", key="later", page_id=page_id, resolve=[question],
                              add=[{"kind": "decision", "text": "same branch: +0.05"}], change="branch bonus")
-        assert "(closed)" in updated and f"Shaped by tasks: #{first}, #{second}" in updated
+        assert "1 resolved" in updated
+        page = await call("open_item", ref=f"p{page_id}")
+        assert "(closed)" in page and f"Shaped by tasks: #{first}, #{second}" in page
 
         found = await call("search_pages", query="matching rarity")
         assert f"#{page_id} Similar task matching — 5 items" in found

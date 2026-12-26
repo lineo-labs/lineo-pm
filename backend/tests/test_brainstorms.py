@@ -35,7 +35,8 @@ async def test_a_discussion_becomes_a_brainstorm_and_then_work(client):
             {"kind": "idea", "text": "Compile knowledge pages when a task closes"},
             {"kind": "question", "text": "Thread or topic label?"},
             {"kind": "reference", "text": "https://example.org/llm-wiki"}])
-        assert "BRAINSTORM #" in noted and "Lineo as a second brain" in noted and "💡 ideas:" in noted
+        assert "BRAINSTORM #" in noted and "Lineo as a second brain" in noted and "added #" in noted
+        assert "Compile knowledge" not in noted  # the agent just wrote it
         brainstorm_id = int(noted.split("BRAINSTORM #")[1].split()[0])
 
         # the idea turns into work: the task takes the request and points back to the brainstorm

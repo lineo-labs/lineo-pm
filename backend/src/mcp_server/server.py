@@ -29,17 +29,12 @@ from src.security import token_ok
 from src.services import brainstorm_service, knowledge_service, map_service, plan_service, thread_service, usage_service
 from src.setup import setup
 
-INSTRUCTIONS = """Lineo is the board where a human watches and steers you and your subagents.
-Every piece of work is a TASK: join an open one that matches your request (join_task) or
-create one (start_task, which also claims the first activity for you). A task is an ordered list
-of ACTIVITIES: claim one before working on it (claim_activity), complete it with a short result
-(complete_activity), add the ones you discover (add_activities), and finish the task with a
-summary (finish_task, which also completes your open activities).
-The human can edit activities, pause or stop the task, or message you at any time: when a tool
-answer contains a [LINEO] notice, follow it. When the task is paused, call
-wait_for_human and do nothing else until it says you can continue.
-Pass your agent_key to every tool; if you don't have one, call register_agent first.
-Lineo is also your memory: the PROJECT MAP you get at the start lists what is known; open_item(ref) opens\nonly the entries your request needs. log_progress while you work, my_status to recall where you are,\nget_conversation to read the requests and replies behind any task. Conversation outside tasks\n(research, ideas) is kept as a BRAINSTORM when the human asks (/brainstorm → open_brainstorm):\nnote_ideas keeps what comes out of it, list_brainstorms finds it again.\nA THREAD is a line of work over several tasks toward a goal: when your task is on one you get its goal,\nsummary and other tasks; when you finish, bring its summary up to date (update_thread).\nKNOWLEDGE PAGES hold what the project knows by topic: you get the related ones when you start a task;\nwhen you finish one, update the pages it changed (update_page)."""
+# Every session of every client pays for this text, on top of the rules it gets at session start: it only
+# says where they are.
+INSTRUCTIONS = """Lineo is this project's memory and board, shared by its agents and the human.
+Your agent_key, the rules and the project map come with the first message of the session ("LINEO is ...").
+If you did not get them, call register_agent: it returns all three. Pass agent_key to every tool.
+When a tool answer contains a [LINEO] notice, follow it."""
 
 mcp = MCPServer("lineo", instructions=INSTRUCTIONS)
 
@@ -111,6 +106,15 @@ def _with_notice(db: Session, agent: Agent, text: str) -> str:
     return "\n\n".join(parts)
 
 
+def _changed(head: str, changes: list[str]) -> str:
+    """The answer to a write: what it did, with the ids it created. The rest the agent just wrote, or can open."""
+    return f"{head}: {'; '.join(changes)}." if changes else f"{head}: nothing changed."
+
+
+def _ids(items) -> str:
+    return ", ".join(f"#{i.id} {i.kind}" for i in items)
+
+
 def _line(activity) -> str:
     line = f"#{activity.id} {activity.title} — {activity.status}"
     if activity.description:
@@ -135,14 +139,15 @@ def register_agent(
     parent_agent_key: str | None = None,
     agent_key: str | None = None,
 ) -> str:
-    """Join Lineo (only needed if no [LINEO] context gave you an agent_key). Returns your key and the project map."""
+    """Join Lineo (only needed if no [LINEO] context gave you an agent_key). Returns your key, the rules
+    and the project map."""
 
     def op(db: Session) -> str:
         key = agent_key or f"{kind}-{uuid.uuid4().hex[:12]}"
         agent = plan_service.upsert_agent(db, key, name, kind, parent_agent_key, workspace)
         plan_service.log_event(db, "session_start", f"{agent.name} joined Lineo", agent)
         db.commit()
-        return f"agent_key: {agent.key}\n\n" + map_service.render_map(db, agent.workspace)
+        return f"agent_key: {agent.key}\n\n{map_service.rules(agent)}\n\n" + map_service.render_map(db, agent.workspace)
 
     return _run(op)
 
@@ -395,9 +400,9 @@ def complete_activity(agent_key: str, activity_id: int, result: str) -> str:
         agent = plan_service.require_task_agent(db, agent_key)
         activity = plan_service.complete_activity(db, agent, activity_id, result)
         upcoming = plan_service.next_activity(db, agent.task_id)
-        text = "Completed:\n" + _line(activity)
-        text += ("\n\nNext free activity:\n" + _line(upcoming) if upcoming
-                 else "\n\nNo free activities left. If the work is complete, call finish_task.")
+        text = f"Completed #{activity.id}."
+        text += (" Next free activity:\n" + _line(upcoming) if upcoming
+                 else " No free activities left. If the work is complete, call finish_task.")
         return _with_notice(db, agent, text)
 
     return _run(op)
@@ -490,9 +495,15 @@ def note_ideas(agent_key: str, notes: list[NewNote] | None = None, title: str | 
 
     def op(db: Session) -> str:
         agent = plan_service.require_agent(db, agent_key)
-        brainstorm = brainstorm_service.note_for_agent(db, agent, [n.model_dump() for n in notes or []], title,
-                                                       summary, resolve, supersede, brainstorm_id)
-        return _with_notice(db, agent, "Noted.\n" + brainstorm_service.render(db, brainstorm))
+        brainstorm, added = brainstorm_service.note_for_agent(db, agent, [n.model_dump() for n in notes or []],
+                                                              title, summary, resolve, supersede, brainstorm_id)
+        changes = [f"added {_ids(added)}"] if added else []
+        for ids, verb in ((resolve, "answered"), (supersede, "superseded")):
+            if ids:
+                changes.append(f"{verb} " + ", ".join(f"#{i}" for i in ids))
+        changes += [what for what, value in (("title saved", title), ("summary saved", summary)) if value]
+        head = f"BRAINSTORM #{brainstorm.id} {brainstorm_service.title_of(brainstorm)}"
+        return _with_notice(db, agent, _changed(head, changes))
 
     return _run(op)
 
@@ -563,7 +574,8 @@ def start_thread(agent_key: str, title: str, goal: str | None = None, task_ids: 
         thread = thread_service.create(db, title, goal, agent=agent, task_ids=task_ids, brainstorm_id=brainstorm_id)
         if planned:
             thread_service.plan(db, thread, [p.model_dump() for p in planned], agent)
-        return _with_notice(db, agent, "Thread started.\n" + thread_service.render(db, thread))
+        line = ", ".join(f"#{t.id} {t.title} ({t.status})" for t in thread_service.tasks_of(db, thread.id))
+        return _with_notice(db, agent, f"THREAD #{thread.id} {thread.title} started. The line: {line or 'no tasks yet'}.")
 
     return _run(op)
 
@@ -622,7 +634,10 @@ def update_thread(agent_key: str, thread_id: int | None = None, summary: str | N
         for note in notes or []:
             thread_service.add_note(db, thread, note.kind, note.text, agent, commit=False)
         thread = thread_service.update(db, thread, fields, agent)
-        return _with_notice(db, agent, "Updated.\n" + thread_service.render(db, thread, task.id if task else None))
+        changes = [f"{name} saved" for name in fields]
+        if notes:
+            changes.append(f"{len(notes)} note{'' if len(notes) == 1 else 's'} added")
+        return _with_notice(db, agent, _changed(f"THREAD #{thread.id} {thread.title}", changes))
 
     return _run(op)
 
@@ -655,8 +670,9 @@ def plan_tasks(agent_key: str, tasks: list[NewActivity], thread_id: int | None =
         if target is None:
             raise plan_service.PlanError("Pass thread_id (your task is not on a thread)")
         thread = thread_service.get(db, target)
-        thread_service.plan(db, thread, [t.model_dump() for t in tasks], agent)
-        return _with_notice(db, agent, "Planned.\n" + thread_service.render(db, thread, current.id if current else None))
+        planned = thread_service.plan(db, thread, [t.model_dump() for t in tasks], agent)
+        return _with_notice(db, agent, f"Planned on THREAD #{thread.id} {thread.title}: "
+                            + ", ".join(f"#{t.id} {t.title}" for t in planned) + ".")
 
     return _run(op)
 
@@ -705,9 +721,11 @@ def update_page(agent_key: str, page_id: int | None = None, title: str | None = 
 
     def op(db: Session) -> str:
         agent = plan_service.require_agent(db, agent_key)
-        page = knowledge_service.update_page(db, agent, page_id, title, what, how, [a.model_dump() for a in add or []],
-                                             resolve, remove, change, brainstorm_id)
-        return _with_notice(db, agent, "Saved.\n" + knowledge_service.render(db, page))
+        page, added, changes = knowledge_service.update_page(db, agent, page_id, title, what, how,
+                                                             [a.model_dump() for a in add or []], resolve, remove, change, brainstorm_id)
+        if added:
+            changes.append(_ids(added))
+        return _with_notice(db, agent, _changed(f"PAGE #{page.id} {page.title}", changes))
 
     return _run(op)
 

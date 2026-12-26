@@ -190,13 +190,14 @@ def note_for_agent(
     resolve: list[int] | None = None,
     supersede: list[int] | None = None,
     brainstorm_id: int | None = None,
-) -> Brainstorm:
+) -> tuple[Brainstorm, list[BrainstormNote]]:
     """An agent distills a brainstorm (its session's current one unless `brainstorm_id`): new notes, a
     title, `summary` (where the discussion is), questions answered (`resolve`), ideas overtaken
     (`supersede`). Notes are valid at once. It moves the distillation cursor to the latest message.
 
     Without a current brainstorm one is started, with the conversation since the latest request: the
     agent keeps ideas when the human asks, even without `/brainstorm`. `title` names or renames it.
+    Returns the brainstorm and the notes added.
     """
     owner = master(db, agent)
     if brainstorm_id is not None:
@@ -213,7 +214,7 @@ def note_for_agent(
     title = (title or "").strip()[:255]
     if title:
         brainstorm.title = title
-    add_notes(db, brainstorm, notes, agent)
+    added = add_notes(db, brainstorm, notes, agent)
     _mark_notes(db, brainstorm, resolve or [], "question", "resolved")
     _mark_notes(db, brainstorm, supersede or [], "idea", "superseded")
     if summary is not None:
@@ -221,7 +222,7 @@ def note_for_agent(
     brainstorm.distilled_until = latest_message_id(db, brainstorm.id)
     brainstorm.distilled_at = datetime.utcnow()
     db.commit()
-    return brainstorm
+    return brainstorm, added
 
 
 def _mark_notes(db: Session, brainstorm: Brainstorm, ids: list[int], kind: str, flag: str) -> None:
@@ -236,8 +237,13 @@ def _mark_notes(db: Session, brainstorm: Brainstorm, ids: list[int], kind: str, 
 
 # --------------------------------------------------------------------------- distillation
 
-# undistilled messages (requests + replies) after which a stopping agent is asked to distill
-DISTILL_AFTER = 6
+# When to ask for it. A discussion nobody distilled yet has everything to lose: count its messages
+# (requests and replies). Once distilled, count only the human's requests since: an agent's replies
+# while it works are many and rarely add something to keep.
+DISTILL_AFTER = 6          # messages, never distilled, when an agent stops
+DISTILL_LEAVING = 2        # ... when the conversation leaves it or a task comes out of it
+REDISTILL_AFTER = 6        # requests since the last distillation, when an agent stops
+REDISTILL_LEAVING = 3      # ... when leaving
 
 
 def latest_message_id(db: Session, brainstorm_id: int) -> int:
@@ -252,13 +258,23 @@ def undistilled(db: Session, brainstorm: Brainstorm) -> int:
         AgentEvent.id > (brainstorm.distilled_until or 0)).scalar() or 0
 
 
+def _grown(db: Session, brainstorm: Brainstorm, since: int, leaving: bool = False) -> bool:
+    """Whether enough was said after event `since` to ask an agent to distill it."""
+    distilled = brainstorm.distilled_at is not None
+    types = ("prompt",) if distilled else ("prompt", "said")
+    count = db.query(func.count(AgentEvent.id)).filter(
+        AgentEvent.brainstorm_id == brainstorm.id, AgentEvent.type.in_(types), AgentEvent.id > since).scalar() or 0
+    if distilled:
+        return count >= (REDISTILL_LEAVING if leaving else REDISTILL_AFTER)
+    return count >= (DISTILL_LEAVING if leaving else DISTILL_AFTER)
+
+
 def distill_request(db: Session, brainstorm: Brainstorm, why: str) -> str:
     count = undistilled(db, brainstorm)
     return (f"[LINEO] {why} Distill brainstorm #{brainstorm.id} {title_of(brainstorm)} ({count} message"
-            f"{'' if count == 1 else 's'} since its last distillation): call note_ideas(brainstorm_id={brainstorm.id}, …) "
-            "with the new ideas, decisions, open questions and references, resolve=[ids of questions now answered], "
-            "supersede=[ids of ideas overtaken], and summary=where the discussion is now (2-4 lines); title it if "
-            "it has none. Only what is new — get_brainstorm shows the notes with their ids.")
+            f"{'' if count == 1 else 's'} since the last time): note_ideas(brainstorm_id={brainstorm.id}, notes, resolve, "
+            f"supersede, summary) with only what is new{'' if brainstorm.title else ', and a title'}. "
+            f"Its notes: open_item('b{brainstorm.id}').")
 
 
 def stop_nudge(db: Session, agent: Agent) -> str | None:
@@ -266,22 +282,18 @@ def stop_nudge(db: Session, agent: Agent) -> str | None:
     if _on_open_task(db, agent):
         return None
     brainstorm = current(db, agent)
-    if brainstorm is None or undistilled(db, brainstorm) < DISTILL_AFTER:
+    if brainstorm is None or not _grown(db, brainstorm, max(brainstorm.distilled_until or 0, brainstorm.nudged_at_event or 0)):
         return None
-    latest = latest_message_id(db, brainstorm.id)
-    since_nudge = db.query(func.count(AgentEvent.id)).filter(
-        AgentEvent.brainstorm_id == brainstorm.id, AgentEvent.type.in_(("prompt", "said")),
-        AgentEvent.id > (brainstorm.nudged_at_event or 0)).scalar() or 0
-    if since_nudge < DISTILL_AFTER:
-        return None
-    brainstorm.nudged_at_event = latest
+    brainstorm.nudged_at_event = latest_message_id(db, brainstorm.id)
     db.commit()
-    return distill_request(db, brainstorm, "Before you stop: this discussion has grown since it was last distilled.")
+    return distill_request(db, brainstorm, "Before you stop: this discussion has grown.")
 
 
 def left_behind_hint(db: Session, previous: Brainstorm | None, home: Brainstorm | None) -> str | None:
     """The conversation left a brainstorm (it idled, or another one opened): distill what it left behind."""
-    if previous is None or (home is not None and previous.id == home.id) or undistilled(db, previous) < 2:
+    if previous is None or (home is not None and previous.id == home.id):
+        return None
+    if not _grown(db, previous, previous.distilled_until or 0, leaving=True):
         return None
     return distill_request(db, previous, "The conversation left this discussion.")
 
@@ -291,9 +303,9 @@ def task_hint(db: Session, task: Task) -> str | None:
     if task.brainstorm_id is None:
         return None
     brainstorm = db.get(Brainstorm, task.brainstorm_id)
-    if brainstorm is None or undistilled(db, brainstorm) < 2:
+    if brainstorm is None or not _grown(db, brainstorm, brainstorm.distilled_until or 0, leaving=True):
         return None
-    return distill_request(db, brainstorm, "This task comes out of a discussion: before starting, keep what led to it.")
+    return distill_request(db, brainstorm, "This task comes out of a discussion: first keep what led to it.")
 
 
 def join(db: Session, agent: Agent, brainstorm_id: int) -> Brainstorm:

@@ -78,12 +78,13 @@ def update_page(
     remove: list[int] | None = None,
     change: str | None = None,
     brainstorm_id: int | None = None,
-) -> KnowledgePage:
+) -> tuple[KnowledgePage, list[PageItem], list[str]]:
     """Create a page (no `page_id`, a `title`) or change only what changed in one.
 
     `add` items are decisions (with their why), pitfalls, code pointers or open questions, sourced to
     the agent's task (and `brainstorm_id` when they come from a discussion); `resolve` closes items
     (answered questions, fixed pitfalls), `remove` deletes wrong ones. Each call is a revision.
+    Returns the page, the items added and what changed, in words.
     """
     task = db.get(Task, agent.task_id) if agent.task_id else None
     now = datetime.utcnow()
@@ -106,18 +107,18 @@ def update_page(
         if value is not None:
             setattr(page, field, value.strip() or None)
             changes.append(f"{field} rewritten")
-    added = 0
+    added: list[PageItem] = []
     for item in add or []:
         kind = str(item.get("kind") or "").strip().lower()
         text = str(item.get("text") or "").strip()
         if kind not in PAGE_ITEM_KINDS:
             raise PlanError(f"Invalid item kind '{kind}', expected one of {', '.join(PAGE_ITEM_KINDS)}")
         if text:
-            db.add(PageItem(page_id=page.id, kind=kind, text=text[:4000], resolved=False,
-                            task_id=task.id if task else None, brainstorm_id=brainstorm_id, created_at=now))
-            added += 1
+            added.append(PageItem(page_id=page.id, kind=kind, text=text[:4000], resolved=False,
+                                  task_id=task.id if task else None, brainstorm_id=brainstorm_id, created_at=now))
+    db.add_all(added)
     if added:
-        changes.append(f"{added} item{'' if added == 1 else 's'} added")
+        changes.append(f"{len(added)} item{'' if len(added) == 1 else 's'} added")
     for ids, verb in ((resolve or [], "resolved"), (remove or [], "removed")):
         for item_id in ids:
             item = db.get(PageItem, item_id)
@@ -138,7 +139,7 @@ def update_page(
                         change=(change or "").strip()[:500] or ", ".join(changes), created_at=now))
     db.commit()
     db.refresh(page)
-    return page
+    return page, added, changes
 
 
 def delete(db: Session, page: KnowledgePage) -> None:

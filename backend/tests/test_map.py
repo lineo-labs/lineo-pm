@@ -108,3 +108,12 @@ def test_the_human_reads_and_writes_the_description(client, plan, db):
                   {"workspace": "repo", "about": "x" * (map_service.MAX_ABOUT + 1)}):
         assert client.put("/api/project", json=wrong).status_code in (400, 409, 422)
     assert client.get("/api/project?workspace=repo").json()["about"] == "A bigger shop."
+
+
+async def test_an_agent_without_hooks_gets_rules_and_map_by_registering(client, plan):
+    from src.mcp_server.server import INSTRUCTIONS
+
+    assert "register_agent" in INSTRUCTIONS and usage_service.estimate(INSTRUCTIONS) <= 130
+    async with Client(mcp) as session:
+        joined = text(await session.call_tool("register_agent", {"agent_key": "plain", "workspace": "repo"}))
+    assert "agent_key is 'plain'" in joined and "join_task" in joined and "PROJECT MAP — repo" in joined

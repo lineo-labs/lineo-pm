@@ -66,27 +66,8 @@ def _tool_summary(tool_name: str, tool_input: dict | None) -> str:
     return tool_name
 
 
-def protocol(agent: Agent) -> str:
-    """How to use Lineo, injected at session start. Every session pays for it: keep it short."""
-    return (
-        f"LINEO is this project's memory and board. Your agent_key is '{agent.key}': pass it to every Lineo tool.\n"
-        "- CONTEXT: before re-reading the project or asking the human again, `open_item` what your request needs.\n"
-        "- WORK (editing files, commands that change things) goes on a TASK: `join_task` if an open one matches (it "
-        "also resumes or reopens it), otherwise `start_task` with a title and the first activities. Questions need "
-        "no task: just answer.\n"
-        "- One ACTIVITY at a time: `claim_activity`, work, `complete_activity` with a short result; `add_activities` "
-        "you discover; `finish_task` with a summary once all are done or removed. Subagents join your task: tell "
-        "them which activity id to claim.\n"
-        "- DISCUSSIONS are kept only if the human asks (`/brainstorm`, \"keep this discussion\"): `open_brainstorm`, "
-        "then `note_ideas`. If others produce ideas worth keeping, suggest `/brainstorm` once.\n"
-        "- [LINEO] notices bring the human's edits, messages and requests: follow them, answer with `send_message`. "
-        "If the task is paused call `wait_for_human` and do nothing else.\n"
-        "- `log_progress` keeps short notes (done / next / caveats); `my_status` gives them back."
-    )
-
-
 def _context_for(db: Session, agent: Agent, with_status: bool = False) -> str:
-    parts = [protocol(agent)]
+    parts = [map_service.rules(agent)]
     task = db.get(Task, agent.task_id) if agent.task_id else None
     if task is not None and task.status in plan_service.OPEN_TASK_STATUSES:
         parts.append("You are on this task:\n" + plan_service.render_task(db, task))
